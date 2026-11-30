@@ -1171,15 +1171,346 @@ function editProduct(id) {
     m.querySelector("#fifoForm").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));d.product=Number(d.product);d.quantity=Number(d.quantity);try{const r=await API.inventory.consume(d);toast(`FIFO consumed: ${r.allocations.map(x=>x.batch+" ("+x.quantity+")").join(", ")}`);m.remove();loadPage("fifo")}catch(ex){toast(ex.message,"error")}};
   }
 
-  // Reports use the normalized stock/order/production/return counts from API.
-  async function renderReports(data){
-    pageEl.innerHTML=`<div id="reportCards"><div class="grid grid-3">${kpi("Low Stock",data.stock.low_stock,"At/below minimum",data.stock.low_stock?"danger":"success")}${kpi("Dead Stock",data.stock.dead_stock,"No movement in 90 days")}${kpi("Near Expiry",data.stock.near_expiry,"Within 30 days","warning")}</div>
-      <div class="grid grid-3" style="margin-top:16px">
-      ${simpleReport("Orders",data.orders_by_status)}${simpleReport("Production",data.production_by_status)}${simpleReport("Returns",data.returns_by_status)}</div></div>`;
+  // Reports: interactive category reports, date filtering, charts, tables and export tools.
+  async function renderReports(data) {
+    const stock = data?.stock || {};
+    const reportCategories = [
+      { key: "orders", label: "Orders", description: "Order volume, status, type, customers and products.", loader: () => API.orders.list() },
+      { key: "inventory", label: "Inventory", description: "Current stock, low stock and inventory valuation.", loader: () => API.inventory.list() },
+      { key: "production", label: "Production", description: "Production jobs, status, output and timelines.", loader: () => API.production.list() },
+      { key: "bom", label: "BOM", description: "Bill of materials and component requirements.", loader: () => API.bom.list() },
+      { key: "warehouse", label: "Warehouse", description: "Warehouse movements, received, packed and dispatched records.", loader: () => API.warehouse.list() },
+      { key: "returns", label: "Returns", description: "Return cases, quantities, conditions and statuses.", loader: () => API.returns.list() }
+    ];
+
+    pageEl.innerHTML = `
+      <section class="card">
+        <div class="section-head report-actions">
+          <div>
+            <h2>Reports</h2>
+            <p class="muted">Review performance, filter reports by date, and export or share summaries.</p>
+          </div>
+          <div class="actions">
+            <button class="btn" id="reportExportBtn">Export</button>
+            <button class="btn primary" id="reportViewBtn">View Report</button>
+          </div>
+        </div>
+        <div class="grid grid-3 report-kpis">
+          ${kpi("Low Stock", stock.low_stock ?? 0, "At or below minimum", stock.low_stock ? "danger" : "success")}
+          ${kpi("Dead Stock", stock.dead_stock ?? 0, "No movement in 90 days")}
+          ${kpi("Near Expiry", stock.near_expiry ?? 0, "Within 30 days", "warning")}
+        </div>
+        <div class="grid grid-3 report-summary-charts">
+          ${simpleReport("Orders by Status", data?.orders_by_status || {})}
+          ${simpleReport("Production by Status", data?.production_by_status || {})}
+          ${simpleReport("Returns by Status", data?.returns_by_status || {})}
+        </div>
+      </section>`;
+
+    $("#reportViewBtn").onclick = () => openReportViewer();
+    $("#reportExportBtn").onclick = () => openReportExport();
+
+    function simpleReport(title, values) {
+      const entries = Object.entries(values || {});
+      const max = Math.max(1, ...entries.map(([, value]) => Number(value) || 0));
+      return `<div class="card"><h3>${esc(title)}</h3><div class="chart-bars">
+        ${entries.length ? entries.map(([label, value]) => bar(label, Number(value) || 0, max)).join("") : empty("No data available.")}
+      </div></div>`;
+    }
+
+    function normalizeRows(payload) {
+      if (Array.isArray(payload)) return payload;
+      if (payload && Array.isArray(payload.results)) return payload.results;
+      if (payload && Array.isArray(payload.data)) return payload.data;
+      if (payload && Array.isArray(payload.items)) return payload.items;
+      return [];
+    }
+
+    function recordDate(record) {
+      const candidates = [
+        record.created_at, record.created, record.order_date, record.date,
+        record.received_date, record.updated_at, record.completed_at,
+        record.production_date, record.return_date, record.dispatch_date
+      ];
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        const parsed = new Date(candidate);
+        if (!Number.isNaN(parsed.getTime())) return parsed;
+      }
+      return null;
+    }
+
+    function periodBounds(period, fromDate, toDate) {
+      const now = new Date();
+      let from = fromDate ? new Date(`${fromDate}T00:00:00`) : null;
+      let to = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
+      if (period && period !== "custom") {
+        to = new Date();
+        from = new Date();
+        if (period === "daily") from.setHours(0, 0, 0, 0);
+        if (period === "weekly") from.setDate(from.getDate() - 6);
+        if (period === "monthly") from.setDate(1);
+        if (period === "quarterly") from.setMonth(Math.floor(from.getMonth() / 3) * 3, 1);
+        if (period === "yearly") from.setMonth(0, 1);
+        from.setHours(0, 0, 0, 0);
+        to.setHours(23, 59, 59, 999);
+      }
+      return { from, to };
+    }
+
+    function filterRows(rows, period, fromDate, toDate) {
+      const { from, to } = periodBounds(period, fromDate, toDate);
+      if (!from && !to) return rows;
+      return rows.filter(row => {
+        const dateValue = recordDate(row);
+        if (!dateValue) return period === "custom" ? false : true;
+        return (!from || dateValue >= from) && (!to || dateValue <= to);
+      });
+    }
+
+    function summarize(rows, category) {
+      const statusKey = category === "inventory" ? "stock_status" : "status";
+      const grouped = {};
+      rows.forEach(row => {
+        const value = row[statusKey] || row.status || row.order_type || row.type || row.category || "Uncategorized";
+        const key = String(value);
+        grouped[key] = (grouped[key] || 0) + 1;
+      });
+      return grouped;
+    }
+
+    function displayColumns(rows) {
+      const preferred = [
+        "order_number", "customer_name", "product_name", "product", "sku", "quantity",
+        "unit", "status", "order_type", "type", "vendor", "warehouse", "batch_code",
+        "received_date", "created_at", "date", "return_number", "reason", "condition",
+        "completed_quantity", "output_quantity", "required_quantity", "minimum_stock",
+        "available_stock", "remaining_quantity"
+      ];
+      const keys = rows.length ? Object.keys(rows[0]) : [];
+      const selected = preferred.filter(key => keys.includes(key)).slice(0, 8);
+      return selected.length ? selected : keys.slice(0, 8);
+    }
+
+    function cellValue(row, key) {
+      let value = row[key];
+      if (value && typeof value === "object") {
+        if (key === "product") return value.name || value.product_name || value.sku || JSON.stringify(value);
+        if (key === "customer") return value.name || value.customer_name || JSON.stringify(value);
+        if (key === "vendor") return value.name || JSON.stringify(value);
+        return JSON.stringify(value);
+      }
+      return value === null || value === undefined || value === "" ? "—" : value;
+    }
+
+    function reportTable(rows) {
+      if (!rows.length) return empty("No records match these filters.");
+      const columns = displayColumns(rows);
+      return `<div class="table-wrap"><table class="data-table"><thead><tr>${columns.map(key => `<th>${esc(key.replaceAll("_", " "))}</th>`).join("")}</tr></thead><tbody>
+        ${rows.map(row => `<tr>${columns.map(key => `<td>${esc(cellValue(row, key))}</td>`).join("")}</tr>`).join("")}
+      </tbody></table></div>`;
+    }
+
+    function reportChart(title, grouped) {
+      const entries = Object.entries(grouped || {});
+      const max = Math.max(1, ...entries.map(([, value]) => Number(value) || 0));
+      return `<div class="card"><h3>${esc(title)}</h3><div class="chart-bars">
+        ${entries.length ? entries.map(([label, value]) => bar(label, Number(value) || 0, max)).join("") : empty("No chart data for this selection.")}
+      </div></div>`;
+    }
+
+    function reportInsights(rows, category) {
+      const insights = [];
+      insights.push(`Records in the selected period: ${rows.length.toLocaleString("en-IN")}.`);
+      const counts = summarize(rows, category);
+      const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+      if (top) insights.push(`Most common grouping: ${top[0]} (${top[1]} record${top[1] === 1 ? "" : "s"}).`);
+      if (category === "inventory") {
+        const low = rows.filter(row => {
+          const available = Number(row.available_stock ?? row.stock ?? row.quantity ?? 0);
+          const minimum = Number(row.minimum_stock ?? row.min_stock ?? 0);
+          return minimum > 0 && available <= minimum;
+        }).length;
+        insights.push(`Items at or below their minimum stock level (from available fields): ${low}.`);
+      }
+      return `<div class="card report-insights"><h3>Insights</h3><ul>${insights.map(item => `<li>${esc(item)}</li>`).join("")}</ul></div>`;
+    }
+
+    function groupByDate(rows, period) {
+      const grouped = {};
+      rows.forEach(row => {
+        const dateValue = recordDate(row);
+        if (!dateValue) return;
+        let label;
+        if (period === "daily") {
+          label = dateValue.toLocaleDateString("en-IN");
+        } else if (period === "weekly") {
+          const weekStart = new Date(dateValue);
+          weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+          label = `Week of ${weekStart.toLocaleDateString("en-IN")}`;
+        } else {
+          label = dateValue.toLocaleString("en-IN", { month: "short", year: "numeric" });
+        }
+        grouped[label] = (grouped[label] || 0) + 1;
+      });
+      return grouped;
+    }
+
+    function buildReportMarkup(category, rows, filters) {
+      const categoryInfo = reportCategories.find(item => item.key === category);
+      const grouped = summarize(rows, category);
+      const trends = groupByDate(rows, filters.period);
+      const dateText = filters.period === "custom"
+        ? `${filters.fromDate || "Start"} to ${filters.toDate || "End"}`
+        : `Period: ${filters.period}`;
+      return `<div class="report-viewer">
+        <div class="card report-insights"><h3>${esc(categoryInfo?.label || category)} Report</h3><p class="muted">${esc(dateText)} · ${rows.length} records</p></div>
+        <div class="grid grid-3 report-kpis">${kpi("Records", rows.length, "Matching filters")}${kpi("Groups", Object.keys(grouped).length, "Distinct categories")}${kpi("Period", filters.period === "custom" ? "Custom" : filters.period, "Selected reporting window")}</div>
+        <div class="grid grid-2 report-charts">${reportChart(`${categoryInfo?.label || category} Breakdown`, grouped)}${reportChart("Activity Over Time", trends)}</div>
+        ${reportInsights(rows, category)}
+        <div class="card report-data-table"><h3 class="report-table-heading">Detailed Records</h3>${reportTable(rows)}</div>
+      </div>`;
+    }
+
+    function reportFilterMarkup() {
+      return `<div class="form-grid report-modal-form">
+        <div class="field"><label>Report Category</label><select name="category">${reportCategories.map(item => `<option value="${item.key}">${item.label}</option>`).join("")}</select></div>
+        <div class="field"><label>Time Period</label><select name="period"><option value="custom">Custom Date Range</option><option value="daily">Daily (Today)</option><option value="weekly">Weekly (Last 7 Days)</option><option value="monthly">Monthly (This Month)</option><option value="quarterly">Quarterly (This Quarter)</option><option value="yearly">Yearly (This Year)</option></select></div>
+        <div class="field"><label>From Date</label><input type="date" name="fromDate"></div>
+        <div class="field"><label>To Date</label><input type="date" name="toDate"></div>
+      </div>`;
+    }
+
+    function readFilters(form) {
+      const values = Object.fromEntries(new FormData(form));
+      return { category: values.category || "orders", period: values.period || "custom", fromDate: values.fromDate || "", toDate: values.toDate || "" };
+    }
+
+    function openReportViewer() {
+      const m = modal("View Report", `<form id="reportViewForm">${reportFilterMarkup()}<div class="field full"><button class="btn primary" type="submit">Generate Report</button></div></form><div id="reportResult"></div>`);
+      const form = m.querySelector("#reportViewForm");
+      const result = m.querySelector("#reportResult");
+      form.elements.period.addEventListener("change", () => {
+        const custom = form.elements.period.value === "custom";
+        form.elements.fromDate.disabled = !custom;
+        form.elements.toDate.disabled = !custom;
+      });
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (form.elements.fromDate.value && form.elements.toDate.value && form.elements.fromDate.value > form.elements.toDate.value) {
+          toast("From Date must be earlier than or equal to To Date.", "warning");
+          return;
+        }
+        const filters = readFilters(form);
+        result.innerHTML = `<div class="card"><div class="empty">Generating ${esc(filters.category)} report...</div></div>`;
+        try {
+          const selected = reportCategories.find(item => item.key === filters.category);
+          const rows = normalizeRows(await selected.loader());
+          const filtered = filterRows(rows, filters.period, filters.fromDate, filters.toDate);
+          result.innerHTML = buildReportMarkup(filters.category, filtered, filters);
+        } catch (error) {
+          result.innerHTML = `<div class="error-box">${esc(error.message || "Could not load report data.")}</div>`;
+        }
+      };
+    }
+
+    function rowsToCsv(rows) {
+      if (!rows.length) return "";
+      const columns = displayColumns(rows);
+      const escapeCsv = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
+      return [columns.map(escapeCsv).join(","), ...rows.map(row => columns.map(key => escapeCsv(cellValue(row, key))).join(","))].join("\r\n");
+    }
+
+    function downloadCsv(category, rows, filters) {
+      const csv = rowsToCsv(rows);
+      if (!csv) {
+        toast("No matching records to export.", "warning");
+        return;
+      }
+      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `seaon-${category}-report-${filters.fromDate || filters.period}-${filters.toDate || ""}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      toast("CSV report downloaded.");
+    }
+
+    function reportSummaryText(category, rows, filters) {
+      const categoryLabel = reportCategories.find(item => item.key === category)?.label || category;
+      const periodText = filters.period === "custom" ? `${filters.fromDate || "Beginning"} to ${filters.toDate || "Today"}` : filters.period;
+      const grouped = summarize(rows, category);
+      const breakdown = Object.entries(grouped).map(([name, count]) => `${name}: ${count}`).join("\n");
+      return `SEAON ERP ${categoryLabel} Report\nPeriod: ${periodText}\nTotal records: ${rows.length}\n\nBreakdown:\n${breakdown || "No records"}\n\nGenerated from SEAON ERP.`;
+    }
+
+    function openReportExport() {
+      const m = modal("Export & Share Reports", `<form id="reportExportForm">${reportFilterMarkup()}
+        <div class="field full"><label>Email recipient</label><input type="email" name="email" placeholder="recipient@example.com"></div>
+        <div class="field full"><label>WhatsApp number (include country code)</label><input type="tel" name="whatsapp" placeholder="e.g. 919876543210"></div>
+        <div class="field full report-export-actions"><button type="submit" class="btn primary" data-export-action="csv">Download CSV</button><button type="button" class="btn" data-export-action="email">Email Summary</button><button type="button" class="btn" data-export-action="whatsapp">WhatsApp Summary</button></div>
+      </form>`);
+      const form = m.querySelector("#reportExportForm");
+      form.elements.period.addEventListener("change", () => {
+        const custom = form.elements.period.value === "custom";
+        form.elements.fromDate.disabled = !custom;
+        form.elements.toDate.disabled = !custom;
+      });
+
+      async function getFilteredReport() {
+        if (form.elements.fromDate.value && form.elements.toDate.value && form.elements.fromDate.value > form.elements.toDate.value) {
+          toast("From Date must be earlier than or equal to To Date.", "warning");
+          return null;
+        }
+        const filters = readFilters(form);
+        const selected = reportCategories.find(item => item.key === filters.category);
+        const rows = normalizeRows(await selected.loader());
+        return { filters, rows: filterRows(rows, filters.period, filters.fromDate, filters.toDate) };
+      }
+
+      form.querySelector('[data-export-action="csv"]').onclick = async event => {
+        event.preventDefault();
+        try {
+          const result = await getFilteredReport();
+          if (result) downloadCsv(result.filters.category, result.rows, result.filters);
+        } catch (error) {
+          toast(error.message || "Export failed.", "error");
+        }
+      };
+      form.querySelector('[data-export-action="email"]').onclick = async event => {
+        event.preventDefault();
+        const email = form.elements.email.value.trim();
+        if (!email) { toast("Enter an email recipient first.", "warning"); return; }
+        try {
+          const result = await getFilteredReport();
+          if (!result) return;
+          const subject = `SEAON ERP ${result.filters.category} report`;
+          const body = reportSummaryText(result.filters.category, result.rows, result.filters);
+          window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+          toast("Email draft opened in your email application.");
+        } catch (error) {
+          toast(error.message || "Could not prepare email summary.", "error");
+        }
+      };
+      form.querySelector('[data-export-action="whatsapp"]').onclick = async event => {
+        event.preventDefault();
+        const number = form.elements.whatsapp.value.replace(/\D/g, "");
+        if (!number) { toast("Enter a WhatsApp number with country code.", "warning"); return; }
+        try {
+          const result = await getFilteredReport();
+          if (!result) return;
+          const message = reportSummaryText(result.filters.category, result.rows, result.filters);
+          window.open(`https://wa.me/${number}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+          toast("WhatsApp summary opened for sharing.");
+        } catch (error) {
+          toast(error.message || "Could not prepare WhatsApp summary.", "error");
+        }
+      };
+      form.onsubmit = event => event.preventDefault();
+    }
   }
-  function simpleReport(title,obj){return `<div class="card"><h2>${title}</h2><div class="chart-bars">${Object.entries(obj).map(([k,v])=>bar(k,v,Math.max(1,...Object.values(obj)))).join("")}</div></div>`}
-
-
 async function renderNotifications(
     fromDate = "",
     toDate = "",
