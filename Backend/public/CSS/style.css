@@ -2841,33 +2841,113 @@ body:has(#adminNav) .sidebar-bottom {
 /* ==========================================================
    REPORTS — detailed viewer and export modal
 ========================================================== */
-.report-actions { align-items: flex-start; }
-.report-actions .actions { justify-content: flex-end; }
-.report-summary-charts { margin-top: 16px; }
-.report-viewer { margin-top: 18px; }
-.report-kpis { margin-bottom: 16px; }
-.report-charts { margin-bottom: 16px; }
-.report-charts .card { min-width: 0; }
-.report-insights { margin-bottom: 16px; }
-.report-insights ul { margin: 12px 0 0; padding-left: 20px; color: var(--text); }
-.report-insights li { margin: 7px 0; line-height: 1.5; }
-.report-table-heading { margin: 18px 0 10px; }
-.report-data-table { padding: 0; overflow: hidden; }
-.report-data-table .table-wrap { max-height: 520px; overflow: auto; }
-.report-modal-form { gap: 12px; }
-.report-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.report-category-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; color: var(--text); }
-.report-category-chip strong { font-size: 14px; }
-.report-category-chip small { color: var(--muted); line-height: 1.4; }
-.report-category-chip:hover, .report-category-chip.selected { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37, 99, 235, .1); }
-.report-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.report-export-actions button { flex: 1 1 150px; }
-@media (max-width: 760px) {
-  .report-actions { flex-direction: column; }
-  .report-actions .actions { width: 100%; justify-content: flex-start; }
-  .report-actions .actions .btn { flex: 1; }
-  .report-category-list { grid-template-columns: 1fr; }
-  .report-charts { grid-template-columns: 1fr; }
-  .report-export-actions { flex-direction: column; }
-  .report-export-actions button { width: 100%; }
+.report-actions { 
+  align-items: flex-start; 
 }
+.report-actions .actions { 
+  justify-content: flex-end; 
+}
+.report-summary-charts { 
+  margin-top: 16px; 
+}
+.report-viewer { 
+  margin-top: 18px; 
+}
+.report-kpis { 
+  margin-bottom: 16px; 
+}
+.report-charts { 
+  margin-bottom: 16px; 
+}
+.report-charts .card { 
+  min-width: 0; 
+}
+.report-insights { 
+  margin-bottom: 16px; 
+}
+.report-insights ul { 
+  margin: 12px 0 0; 
+  padding-left: 20px; 
+  color: var(--text); 
+}
+.report-insights li {
+  margin: 7px 0; 
+  line-height: 1.5; 
+}
+.report-table-heading { 
+  margin: 18px 0 10px; 
+}
+.report-data-table { 
+  padding: 0; 
+  overflow: hidden; 
+}
+.report-data-table .table-wrap { 
+  max-height: 520px; 
+  overflow: auto; 
+}
+.report-modal-form { 
+  gap: 12px; 
+}
+.report-category-list { 
+  display: grid; 
+  grid-template-columns: repeat(2, minmax(0, 1fr)); 
+  gap: 10px; 
+}
+.report-category-chip { 
+  display: flex; 
+  flex-direction: column; 
+  align-items: flex-start;
+  gap: 5px; 
+  text-align: left; 
+  padding: 12px; 
+  border: 1px solid var(--line); 
+  border-radius: 10px; 
+  background: #fff; 
+  cursor: pointer; 
+  color: var(--text); 
+}
+.report-category-chip strong { 
+  font-size: 14px; 
+}
+.report-category-chip small { 
+  color: var(--muted); 
+  line-height: 1.4; 
+}
+.report-category-chip:hover, .report-category-chip.selected { 
+  border-color: var(--primary); 
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, .1); 
+}
+.report-export-actions { 
+  display: flex; 
+  flex-wrap: wrap; 
+  gap: 8px; 
+}
+.report-export-actions button { 
+  flex: 1 1 150px; 
+}
+@media (max-width: 760px) {
+  .report-actions { 
+    flex-direction: column; 
+  }
+  .report-actions .actions { 
+    width: 100%; 
+    justify-content: flex-start; 
+  }
+  .report-actions .actions .btn { 
+    flex: 1; 
+  }
+  .report-category-list { 
+    grid-template-columns: 1fr; 
+  }
+  .report-charts { 
+    grid-template-columns: 1fr; 
+  }
+  .report-export-actions { 
+    flex-direction: column; 
+  }
+  .report-export-actions button { 
+    width: 100%; 
+  }
+}
+
+
