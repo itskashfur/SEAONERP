@@ -775,7 +775,7 @@ function editProduct(id) {
         ["", "All Orders"],
         ["new-order", "New Order"],
         ["in-production", "In Production"],
-        ["packed", "Packed"],
+        ["production", "Packed"],
         ["dispatched", "Dispatched"],
         ["delivered", "Delivered"]
     ];
@@ -809,8 +809,8 @@ function editProduct(id) {
         $("#ordersRows").innerHTML = rows.length
             ? rows.map(o => {
                 const next =
-                    o.status === "new-order" ? "packed" :
-                    o.status === "packed" ? "dispatched" :
+                    o.status === "new-order" ? "in production" :
+                    o.status === "in production" ? "dispatched" :
                     o.status === "dispatched" ? "delivered" :
                     "";
 
