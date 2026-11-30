@@ -843,8 +843,8 @@ function editProduct(id) {
                                         <option value="${next}">
                                             ${
                                                 next === "packed"
-                                                    ? "Mark Packed"
-                                                    : next === "dispatched"
+                                                    ? "In Production"
+                                                    : next === "Dispatched"
                                                     ? "Dispatched"
                                                     : "Delivered"
                                             }
@@ -1131,7 +1131,7 @@ function editProduct(id) {
 
   // Render return cases and expose the next workflow action for each case.
   function renderReturns(){
-    const labels={requested:"Return Created",received:"Return Accepted",inspection:"Mark Packed",repair:"Dispatched",replacement:"Delivered",redelivery:"Return Completed",closed:"Return Completed"};
+    const labels={requested:"Return Created",received:"Return Accepted",inspection:"In Production",repair:"Dispatched",replacement:"Delivered",redelivery:"Return Completed",closed:"Return Completed"};
     pageEl.innerHTML=`<div class="section-head"><div><h2>Returns</h2><p class="muted">Return Created → Return Accepted → Mark Packed → Dispatched → Delivered → Return Completed.</p></div><button class="btn primary" data-action="add">+ New Return</button></div>
     <div class="search-toolbar"><input id="returnsSearch" type="search" placeholder="Search order, customer, product, reason or status..."></div>
     <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Reason</th><th>Status</th><th>Mode</th><th>Action</th></tr></thead><tbody id="returnsRows">${state.returns.length?state.returns.map(x=>{const next=["requested","received","inspection","repair","replacement","redelivery","closed"][Math.min(["requested","received","inspection","repair","replacement","redelivery","closed"].indexOf(x.status)+1,6)];return `<tr><td>${esc(x.order_number)}</td><td>${esc(x.customer_name)}</td><td>${esc(x.product_name)}</td><td>${esc(x.reason)}</td><td>${badge(labels[x.status]||x.status)}</td><td>${esc(x.replacement_mode)}</td><td>${x.status!=="closed"?`<select class="form-control return-action-select" data-return-action="${x.id}"><option value="">Select action</option><option value="${next}">${labels[next]||next}</option></select>`:"Completed"}</td></tr>`}).join(""):`<tr><td colspan="7">${empty()}</td></tr>`}</tbody></table></div></div>`;
