@@ -1,165 +1,112 @@
 # SEAON ERP — Simple Windows Application
 
-SEAON is a Django + SQLite ERP for manufacturing, stock and warehouse operations.
+<img width="1680" height="954" alt="screencapture-seaonerp-vercel-app-app-index-html-2026-11-30-12_04_38" src="https://github.com/user-attachments/assets/b155af5b-2f06-4790-ab58-2a5fe4375299" />
 
-## The only thing a normal user needs to know
+<img width="1662" height="941" alt="image" src="https://github.com/user-attachments/assets/24c03bc4-5e5a-4d69-86e7-d55f12d7ba8d" />
+<br>
 
-### Windows
-Double-click:
+# SEAON ERP - Version 1.00
 
-`run_seaon_windows.bat`
+Welcome to SEAON! This is an all-in-one business software designed specifically for manufacturing, stock management, and warehouse operations. 
 
-The script creates the environment, installs the packages and starts the whole application.
+Think of SEAON as the "brain" of your factory. It tracks your raw materials, manages your orders, tells your workers what to build, and keeps your warehouse organized—all from one simple web page.
 
-Then open:
+---
 
-`http://127.0.0.1:8000/app/login.html`
+## 🚀 How to Start the App (Super Easy)
 
-### Default administrator
-Email: `admin@seaon.com`
-Password: `Admin@123`
+You do not need to be a programmer to run this. 
 
-## How the application works
+**If you are on Windows:**
+1. Find the file named `run_seaon_windows.bat` in the folder.
+2. **Double-click it.** 
+3. A black screen might pop up (this is normal—it is just the app starting up). 
+4. Once it says it is running, open your web browser (like Chrome or Edge) and type this into the address bar: `http://127.0.0.1:8000/app/login.html`
 
-There is one backend process:
+### Your Login Details
+- **Email:** `admin@seaon.com`
+- **Password:** `Admin@123`
 
-`Backend/app.py`
+*(You can change these later inside the Admin Panel).*
 
-It automatically:
+---
 
-1. Runs Django migrations.
-2. Creates the default administrator and roles.
-3. Imports the supplied Excel stock sheets.
-4. Creates FIFO opening batches.
-5. Starts the Django server.
+## 🖥️ What Can You Do Inside SEAON? (The Main Screens)
 
-The browser frontend and Django API are served by the same server.
+When you log in, you will see a menu on the left side. Here is what each button does in plain English:
 
-## Main screens
+- **Dashboard:** Your command center. It shows you the health of your business at a glance (like how much stock you have and what needs attention).
+- **Inventory:** Where you keep track of all your items. You can add new products, adjust counts if you count stock manually, or receive new stock from suppliers. It will even highlight items that are running low.
+- **Orders:** Where you manage what customers have asked for. It handles both "Readymade" items (just grab it from the shelf) and "Manufactured" items (things you need to build).
+- **Production:** The to-do list for your factory floor. When you accept a manufacturing order, a "Work Order" is created here.
+- **BOM / Materials:** "BOM" stands for Bill of Materials. It is just a recipe. For example, to build one bicycle, you need 2 wheels, 1 frame, and 1 handlebar. This screen tells the system what raw materials are needed to build your finished products.
+- **Warehouse:** Tracks the physical movement of goods. It handles receiving new items, storing them, picking them for orders, packing them, and sending them out.
+- **Returns:** A simple workflow for when customers send things back (for repair, replacement, or a refund).
+- **FIFO Batches:** "FIFO" means "First-In, First-Out." If you bought metal pipes in January and then bought more in March, FIFO ensures you use the January pipes first so nothing gets rusty or expires.
+- **Reports:** Quick summaries to help management see how the business is performing.
+- **Alerts:** A notification center. It warns you if stock is dangerously low or if items have been sitting in the warehouse for too long without moving.
+- **Admin Panel:** The "Boss" screen. (More on this below).
 
-- Dashboard — KPIs and operational health
-- Inventory — stock and adjustments
-- Orders — manufactured/readymade orders
-- Production — work orders
-- BOM / Materials — material mapping
-- Warehouse — inward, putaway, pick, pack and dispatch
-- Returns — return/repair/replacement/redelivery workflow
-- FIFO Batches — oldest stock first
-- Reports — management summaries
-- Alerts — low/dead/near-expiry stock
-- Admin Panel — users, roles, permissions, imported stock and audit log
+---
 
-## Admin Panel
+## 🛡️ The Admin Panel (For Managers)
 
-Open:
+To get to the Admin Panel, go to this link: `http://127.0.0.1:8000/app/admin.html`
+*(Note: Only Super Admins or Admins can see this page).*
 
-`http://127.0.0.1:8000/app/admin.html`
+Here, the boss can:
+- **Manage Employees:** Create accounts for your staff, turn their access on or off, and give them specific roles (like "Warehouse Staff" or "Sales").
+- **Control Permissions:** Decide exactly who is allowed to see the prices, who can delete items, and who can only view the stock.
+- **Change Branding:** Change the company name, logo, and colors so it looks like *your* business.
+- **Review History:** Check the audit logs to see exactly who did what and when. 
+- **Manage Spreadsheets:** If you have old stock lists in Excel, you can upload them here. The system will read them and put the stock into the database automatically.
 
-Only Super Admin/Admin accounts can enter it.
+---
 
-The Super Admin can:
-- create users
-- activate/deactivate users
-- assign roles
-- create custom roles
-- choose permissions
-- inspect imported spreadsheet data
-- re-import Excel data
-- review audit logs
+## ⚙️ How the "Brain" of the App Works (Behind the Scenes)
 
-## Supplied sample data
+When you double-click that start file, the app does a lot of heavy lifting automatically so you don't have to:
+1. It prepares the database (where all your data is saved).
+2. It creates your Admin login.
+3. It looks in the `Backend/sample_data/` folder, grabs any sample Excel sheets, and puts that fake data into the system so you have something to play with immediately.
+4. It groups older stock into those FIFO batches mentioned earlier.
+5. It turns on the website.
 
-The Excel files are stored in:
+*(For the tech-savvy: The app runs on a single Python file `Backend/app.py`, uses a simple SQLite database file called `seaon.db`, and hosts both the web pages and the background API).*
 
-`Backend/sample_data/`
+---
 
-They are imported into SQLite automatically when `app.py` starts.
+## 🧠 How Orders and Stock Work Together (The Smart Stuff)
 
-The original spreadsheet row is retained in `StockRecord` with:
-- source file
-- sheet
-- source row
-- category
-- item
-- size
-- colour
-- thickness
-- width
-- length
-- minimum stock
-- available stock
-- required stock
-- remarks
+This is where SEAON really shines. It does the math for you to prevent mistakes.
 
-Imported stock is also converted into products/inventory and opening FIFO batches so the software can be tested immediately.
+**1. Selling a Manufactured Item (e.g., a Custom Table):**
+- When you try to create an order for a table, SEAON looks at the "Recipe" (BOM). It checks: *Do we have enough wood and nails in stock?*
+- **If NO:** It refuses the order and sends you an alert saying you are missing materials.
+- **If YES:** It accepts the order, subtracts the wood and nails from your inventory, and automatically sends a "Work Order" to the Production team. 
 
-## Database
+**2. Selling a Readymade Item (e.g., a Chair):**
+- SEAON checks the warehouse. If you have 5 chairs and someone orders 2, it immediately subtracts 2 from your stock.
 
-SQLite file:
+**3. Finishing Production & Shipping:**
+- Once the factory finishes making the table, they click "Complete." The system adds the finished table to your warehouse inventory and marks it as "Packed."
+- When the truck picks it up, you click "Dispatch," and the system removes the table from your stock.
 
-`Backend/seaon.db`
+*Business Tip: In this version, raw materials are subtracted the moment you accept an order. If your factory prefers to subtract materials only when the workers actually start building it, a developer will need to change a small setting before you use this in real life.*
 
-You do not need to create it manually.
+---
 
-## Developer commands
+## 📧 Sending Order Alerts to Suppliers (Email & WhatsApp)
 
-```powershell
-cd Backend
-py -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py seed_seaon
-python manage.py import_sample_data
-python manage.py runserver
-```
+When someone creates an order, SEAON can automatically email or send a WhatsApp message to your supplier to let them know! 
 
-Normal operation should use `python app.py`.
+Don't worry if you haven't set this up yet—the order will still save perfectly fine. 
 
-## Important URLs
+**How to set it up:**
+1. Find the file named `.env.example` in the `Backend` folder. Make a copy of it and name the copy `.env`.
+2. Open it and type in your email password or WhatsApp business settings.
+3. Restart the app.
 
-- ERP: `http://127.0.0.1:8000/app/login.html`
-- Admin panel: `http://127.0.0.1:8000/app/admin.html`
-- Django technical admin: `http://127.0.0.1:8000/admin/`
-- API health: `http://127.0.0.1:8000/api/health/`
+*Notes: For Gmail, you have to create an "App Password" in your Google account settings (regular passwords won't work). For WhatsApp, you need a Meta Business account. If you don't set this up, the app will just say "Not Configured" next to the notification. Don't worry—it will never falsely tell you a message was sent if it wasn't.*
 
-## Source of the business design
-
-The supplied `SEAON - DASHBOARD Requirements.pdf` is included under `Backend/docs/`.
-The implementation covers the requested Super Admin, role permissions, order flows, returns,
-product types, BOM mapping, FIFO inventory, production, warehouse, alerts and role-aware dashboards.
-
-For production deployment, change the development secret, DEBUG, allowed hosts, CORS settings
-and demo credentials.
-
-
-## Vendor email and WhatsApp order notifications
-
-When a user creates an order, SEAON attempts to notify the vendor using the email address and/or WhatsApp number entered on the order form. An order is still saved if a provider is not configured or temporarily fails. The create-order response and success toast show each channel status (`sent`, `failed`, `not_configured`, or `skipped`). `sent` means the provider accepted the request, not necessarily that the vendor read the message.
-
-### Configure notifications on Windows
-
-1. Copy `Backend/.env.example` to `Backend/.env`.
-2. Add valid SMTP credentials and/or WhatsApp Cloud API credentials. Do not share or commit `Backend/.env`.
-3. Restart `python app.py`.
-
-**Email:** For Gmail, use an app password (with 2-Step Verification enabled), not your regular account password. Some email providers require different SMTP host/port settings.
-
-**WhatsApp:** Create/configure a WhatsApp Business Platform app, set `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`, and use a recipient number in international format (for example `+919876543210`). The recipient must be eligible to receive messages under Meta's policies. Outside the customer-service window, WhatsApp generally requires an approved message template rather than a free-form text message; this implementation sends a text message and reports API errors instead of pretending it was sent. For reliable production order alerts outside that window, configure an approved template and adapt the payload to that template.
-
-Notifications are sent from the backend. Real credentials are required for real delivery; without them, order creation works and the UI will report `not_configured`.
-
-
-## Order, inventory and BOM workflow update
-
-- Manufactured orders check the selected product's BOM and live component inventory before saving. If any required component is short, the order is rejected and an in-app notification is recorded.
-- When a manufactured order is accepted, the required BOM components are deducted atomically and a linked production job is created. The frontend redirects to Production. Materials are not deducted again when that job is completed.
-- Readymade orders check and deduct finished-product inventory at order creation.
-- Completing production adds finished goods to inventory and moves the linked order to Packed. Dispatching a manufactured order deducts the finished goods and records a warehouse dispatch.
-- Orders can be filtered by New Order, In Production, Packed and Dispatched.
-- BOM is initially collapsed to a product selector. Choosing a product shows only that product's material rows, with add/edit/delete actions.
-- Inventory supports product create/edit/delete, stock adjustment and stock receipt. Products tied to orders, production, or BOM records cannot be deleted.
-- Notifications are stored in SQLite and can be marked read or cleared. Provider email/WhatsApp notifications remain dependent on valid credentials in `Backend/.env`.
-- Admin Panel → Logo & Branding lets an administrator configure company name, tagline, fixed logo text, color and shape.
-
-Business rule note: this build deducts BOM components when the manufactured order is accepted, as requested, and marks them reserved/consumed so production completion does not deduct them twice. If your factory prefers material consumption only at production start, that timing should be changed before live production use.
+---
