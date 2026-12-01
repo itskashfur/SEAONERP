@@ -2951,3 +2951,51 @@ body:has(#adminNav) .sidebar-bottom {
 }
 
 
+/* Create Order mode selector: Local Order and Outer Order */
+.order-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.order-mode-tab {
+  min-height: 48px;
+  padding: 12px 18px;
+  border: 1px solid var(--border, #d7deea);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text, #172033);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.order-mode-tab:hover {
+  border-color: var(--primary, #2563eb);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, .12);
+}
+.order-mode-tab.active {
+  color: #fff;
+  background: var(--primary, #2563eb);
+  border-color: var(--primary, #2563eb);
+  box-shadow: 0 3px 10px rgba(37, 99, 235, .18);
+}
+.local-order-note-highlight {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid #86efac;
+  border-left: 5px solid #16a34a;
+  border-radius: 10px;
+  background: #f0fdf4;
+  color: #166534;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.local-order-note-highlight > strong {
+  display: block;
+  margin-bottom: 5px;
+}
+@media (max-width: 520px) {
+  .order-mode-tabs { gap: 7px; }
+  .order-mode-tab { min-height: 44px; padding: 10px 8px; }
+}
