@@ -36,7 +36,7 @@ class StockMovement(models.Model):
 
 class Order(models.Model):
     order_number=models.CharField(max_length=50,unique=True)
-    order_type=models.CharField(max_length=20,default="manufactured")
+    order_type=models.CharField(max_length=20,default="semi-finished")
     customer_name=models.CharField(max_length=160)
     customer_email=models.EmailField(blank=True)
     vendor_email=models.EmailField(blank=True)  # Legacy primary recipient; retained for older records.

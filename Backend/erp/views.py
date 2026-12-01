@@ -199,7 +199,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             quantity=Decimal(str(request.query_params.get("quantity", "0")))
             if not quantity.is_finite() or quantity <= 0:
                 return Response({"detail":"Quantity must be greater than zero."},status=400)
-            order_type=request.query_params.get("order_type", "manufactured")
+            order_type=request.query_params.get("order_type", "semi-finished")
             return Response(order_availability(product,quantity,order_type))
         except Product.DoesNotExist:
             return Response({"detail":"Select a valid product."},status=400)
@@ -209,9 +209,9 @@ class OrderViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def perform_create(self,serializer):
         data=self.request.data
-        order_type=str(data.get("order_type", "manufactured"))
-        if order_type not in ("manufactured", "readymade"):
-            raise ValidationError({"detail":"Order type must be manufactured or readymade."})
+        order_type=str(data.get("order_type", "semi-finished"))
+        if order_type.strip().lower() not in ("semi-finished", "finished", "manufactured", "readymade"):
+            raise ValidationError({"detail":"Order type must be Semi-Finished or Finished."})
         order=serializer.save(order_number=f"ORD-{secrets.token_hex(5).upper()}", status="new-order")
         try:
             availability=create_order_workflow(order)
@@ -254,7 +254,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         try:
             product=Product.objects.get(pk=request.data.get("product"))
             quantity=Decimal(str(request.data.get("quantity", "0")))
-            order_type=str(request.data.get("order_type", "manufactured"))
+            order_type=str(request.data.get("order_type", "semi-finished"))
             check=order_availability(product,quantity,order_type)
             if not check["available"]:
                 Notification.objects.create(title="Order blocked: insufficient stock",message=f"{request.data.get('customer_name','Customer')}: {product.name} x {quantity}. {check['message']}",kind="warning")
@@ -268,7 +268,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             response.data["notifications"]=self._notification_results
         if hasattr(self,"_created_order"):
             response.data["status"]=self._created_order.status
-            response.data["production_created"]=self._created_order.order_type=="manufactured"
+            response.data["production_created"]=self._created_order.order_type.strip().lower() in ("semi-finished", "manufactured")
         return response
 
     @action(detail=True,methods=["patch"])
@@ -282,7 +282,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         if new_status != order.status and new_status not in transitions.get(order.status,set()):
             return Response({"detail":"Invalid order status transition. Complete production before packing, and pack before dispatch."},status=400)
         if new_status=="dispatched" and order.status!="dispatched":
-            if order.order_type=="manufactured":
+            if order.order_type.strip().lower() in ("semi-finished", "manufactured"):
                 try: consume_order_stock(order.product,order.quantity,f"Dispatch {order.order_number}")
                 except Exception as exc: return Response({"detail":str(exc)},status=400)
             WarehouseTransaction.objects.create(product=order.product,transaction_type="dispatch",quantity=order.quantity,reference=order.order_number,notes="Order dispatched")
@@ -295,7 +295,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True,methods=["patch"])
     def complete(self,request,pk=None):
         order=self.get_object()
-        if order.order_type=="manufactured":
+        if order.order_type.strip().lower() in ("semi-finished", "manufactured"):
             job=order.production_jobs.order_by("-started_at").first()
             if job:
                 try: complete_production(job)

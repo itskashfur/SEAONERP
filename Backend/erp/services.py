@@ -121,14 +121,14 @@ def complete_production(job):
 
 from .models import BOMItem, InventoryBatch, WarehouseTransaction, ProductionOrder, Notification, Order
 
-def order_availability(product, quantity, order_type="manufactured"):
+def order_availability(product, quantity, order_type="semi-finished"):
     """Return a live availability breakdown used by the order form and create endpoint."""
     quantity = Decimal(str(quantity))
     if quantity <= 0:
         raise ValueError("Order quantity must be greater than zero.")
     inv = Inventory.objects.filter(product=product).first()
     finished_available = inv.quantity if inv else Decimal("0")
-    if order_type == "readymade":
+    if str(order_type).strip().lower() in {"finished", "readymade"}:
         return {"available": finished_available >= quantity, "order_type": order_type,
                 "finished_stock": str(finished_available), "required": str(quantity),
                 "unit": product.unit, "materials": [],
@@ -182,7 +182,7 @@ def create_order_workflow(order):
     if not availability["available"]:
         Notification.objects.create(title="Order blocked: insufficient stock", message=f"{order.customer_name}: {order.product.name} x {order.quantity}. {availability['message']}", kind="warning")
         raise ValueError(availability["message"])
-    if order.order_type == "readymade":
+    if str(order.order_type).strip().lower() in {"finished", "readymade"}:
         consume_order_stock(order.product, order.quantity, f"Order {order.order_number}")
         order.status = "new-order"
         order.save(update_fields=["status"])
