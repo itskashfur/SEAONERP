@@ -2999,3 +2999,19 @@ body:has(#adminNav) .sidebar-bottom {
   .order-mode-tabs { gap: 7px; }
   .order-mode-tab { min-height: 44px; padding: 10px 8px; }
 }
+
+
+/* Inline product details in the Orders / Received Orders table */
+.inline-product-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 14px 18px;
+  background: #f7f9fc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  color: #334155;
+  font-size: 13px;
+}
+.inline-product-details strong { width: 100%; color: #172033; }
+.order-product-details td { padding: 10px 14px !important; background: #f8fafc; }
