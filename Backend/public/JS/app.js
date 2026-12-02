@@ -282,7 +282,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
         <input
           id="invSearch"
           type="text"
-          placeholder="Search item, SKU or location"
+          placeholder="Search item"
         >
 
         <select id="invFilter">
@@ -310,11 +310,9 @@ document.addEventListener("DOMContentLoaded", async()=>{
           <thead>
             <tr>
               <th>Product</th>
-              <th>SKU</th>
               <th>Qty</th>
               <th>Unit</th>
               <th>Minimum</th>
-              <th>Location</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -328,8 +326,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
 `;
     const draw=()=>{
       const q=( $("#invSearch")?.value||"").toLowerCase(), low=$("#invFilter")?.value==="low";
-      const rows=state.inventory.filter(i=>(!q||`${i.product_name} ${i.sku} ${i.location}`.toLowerCase().includes(q))&&(!low||Number(i.quantity)<=Number(i.minimum_stock)));
-      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>`<tr><td><strong>${esc(i.product_name)}</strong></td><td>${esc(i.sku)}</td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${esc(i.location)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`).join(""):`<tr><td colspan="8">${empty()}</td></tr>`;
+      const rows=state.inventory.filter(i=>(!q||`${i.product_name}`.toLowerCase().includes(q))&&(!low||Number(i.quantity)<=Number(i.minimum_stock)));
+      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>`<tr><td><strong>${esc(i.product_name)}</strong></td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`).join(""):`<tr><td colspan="6">${empty()}</td></tr>`;
       $("#inventoryRows").querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));
       $("#inventoryRows").querySelectorAll("[data-edit-product]").forEach(b=>b.onclick=()=>editProduct(b.dataset.editProduct));
       $("#inventoryRows").querySelectorAll("[data-delete-product]").forEach(b=>b.onclick=()=>deleteProduct(b.dataset.deleteProduct));
@@ -369,7 +367,7 @@ function updateInventorySummary() {
       return;
     }
     const confirmed = window.confirm(
-      `Delete "${product.name}" (${product.sku})? This cannot be undone.`
+      `Delete "${product.name}"? This cannot be undone.`
     );
     if (!confirmed) return;
 
@@ -397,16 +395,7 @@ function productFormMarkup(product = {}) {
         >
       </div>
 
-      <div class="field">
-        <label>SKU</label>
-        <input
-          type="text"
-          name="sku"
-          placeholder="Enter unique SKU"
-          value="${esc(product.sku || "")}"
-          required
-        >
-      </div>
+      <input type="hidden" name="sku" value="${esc(product.sku || "")}">
 
       <div class="field">
         <label>Type</label>
@@ -456,15 +445,7 @@ function productFormMarkup(product = {}) {
         >
       </div>
 
-      <div class="field">
-        <label>Location</label>
-        <input
-          type="text"
-          name="location"
-          placeholder="Enter location"
-          value="${esc(product.location || "")}"
-        >
-      </div>
+      <input type="hidden" name="location" value="${esc(product.location || "")}">
 
       <div id="rawMaterialFields"
            class="field full raw-material-fields"
@@ -542,6 +523,10 @@ function addProduct() {
 
     data.quantity = Number(data.quantity || 0);
     data.minimum_stock = Number(data.minimum_stock || 0);
+
+    // Keep the backend SKU field populated without showing it in Inventory.
+    data.sku = data.sku || `SEA-${Date.now()}`;
+    data.location = data.location || "";
 
     data.thickness =
       data.product_type === "raw-material" && data.thickness !== ""
@@ -687,7 +672,6 @@ function editProduct(id) {
         <div class="stock-adjustment-product">
           <span>Product</span>
           <strong>${esc(item.product_name || "Inventory item")}</strong>
-          <small>SKU: ${esc(item.sku || "—")}</small>
           <small>Current Stock: <b>${num(current)} ${esc(unit)}</b></small>
         </div>
         <form id="stockAdjustmentForm">
@@ -755,7 +739,7 @@ function editProduct(id) {
 
 
   function receiveStock(){
-    const options=state.products.map(p=>`<option value="${p.id}">${esc(p.name)} (${esc(p.sku)})</option>`).join("");
+    const options=state.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("");
     const m=modal("Receive Stock",`<form id="receiveForm" class="form-grid"><div class="field full"><label>Product</label><select name="product">${options}</select></div>${field("Quantity","quantity","number","0",true)}${field("Vendor","vendor","text","Supplier name")}${field("Batch code","batch_code","text","Optional")}${field("Unit cost","unit_cost","number","0")}${field("Received date","received_date","date","")}${field("Expiry date","expiry_date","date","")}${field("Reference","reference","text","Purchase / GRN number")}<div class="field full"><button class="btn primary" type="submit">Receive Stock</button></div></form>`);
     m.querySelector("#receiveForm").onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.product=Number(data.product);data.quantity=Number(data.quantity);try{await API.inventory.receive(data);m.remove();toast("Stock received.");loadPage("inventory")}catch(ex){toast(ex.message,"error")}};
   }
