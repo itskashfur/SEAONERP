@@ -346,6 +346,7 @@ def notifications(request):
     return Response({"ok":True})
 
 @api_view(["GET","PATCH"])
+@permission_classes([AllowAny])
 def branding(request):
     """Read or update the single shared company/logo branding record."""
     if request.method=="PATCH" and not user_can(request.user,"settings.branding") and getattr(getattr(request.user,"profile",None),"role","") not in ("super-admin","admin"):
@@ -369,6 +370,8 @@ def health(request): return Response({"ok":True,"service":"SEAON ERP","database"
 @api_view(["GET"])
 def dashboard(request):
     """One small endpoint used by the dashboard cards and charts."""
+    if not user_can(request.user, "dashboard.view"):
+        return Response({"detail": "Dashboard access is not enabled for your account."}, status=403)
     from django.db.models import Sum
     orders=Order.objects.all()
     production=ProductionOrder.objects.all()

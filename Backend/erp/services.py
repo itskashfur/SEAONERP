@@ -9,6 +9,12 @@ def create_product(data):
     qty=Decimal(str(data.pop("quantity",0) or 0))
     if not qty.is_finite() or qty < 0:
         raise ValueError("Opening stock quantity cannot be negative.")
+    liner_type = str(data.get("liner_type", "")).strip()
+    if not liner_type:
+        raise ValueError("Liner Type is required.")
+    if len(liner_type) > 120:
+        raise ValueError("Liner Type must be 120 characters or fewer.")
+    data["liner_type"] = liner_type
     for field_name in ("minimum_stock", "thickness"):
         raw=data.get(field_name)
         if raw not in (None, ""):

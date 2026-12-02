@@ -17,6 +17,7 @@ class Product(models.Model):
     thickness=models.DecimalField(max_digits=10,decimal_places=4,null=True,blank=True)
     size=models.CharField(max_length=80,blank=True)
     color=models.CharField(max_length=80,blank=True)
+    liner_type=models.CharField(max_length=120, default="General")
     is_active=models.BooleanField(default=True)
     created_at=models.DateTimeField(auto_now_add=True)
 

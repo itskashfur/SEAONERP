@@ -45,6 +45,8 @@ class UserSerializer(serializers.Serializer):
 
 class ProductSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     non_negative_fields = ("minimum_stock", "thickness")
+    liner_type = serializers.CharField(required=True, allow_blank=False, max_length=120)
+
     quantity=serializers.SerializerMethodField()
     class Meta: model=Product; fields="__all__"
     def get_quantity(self,o): return getattr(getattr(o,"inventory",None),"quantity",0)
@@ -67,6 +69,12 @@ class OrderSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     )
     product_name=serializers.CharField(source="product.name",read_only=True)
     unit=serializers.CharField(source="product.unit",read_only=True)
+    product_sku=serializers.CharField(source="product.sku",read_only=True)
+    product_type=serializers.CharField(source="product.product_type",read_only=True)
+    liner_type=serializers.CharField(source="product.liner_type",read_only=True)
+    thickness=serializers.DecimalField(source="product.thickness",max_digits=10,decimal_places=4,read_only=True,allow_null=True)
+    size=serializers.CharField(source="product.size",read_only=True)
+    color=serializers.CharField(source="product.color",read_only=True)
 
     def validate(self, attrs):
         """Normalize multiple recipients and preserve compatibility with vendor_email."""
