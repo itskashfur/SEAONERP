@@ -79,6 +79,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const perms=Auth.user()?.permissions||[];
   const can=(code)=>perms.includes("*")||perms.includes(code);
   const menuPermission={
+    dashboard:"dashboard.view",notifications:"notifications.view",
     inventory:"inventory.view",orders:"orders.view","order-list":"orders.view",production:"production.view",
     bom:"bom.read",warehouse:"warehouse.receive",returns:"returns.view",fifo:"inventory.fifo",reports:"reports.view"
   };
@@ -445,6 +446,13 @@ function productFormMarkup(product = {}) {
         >
       </div>
 
+      <div class="field">
+        <label>Liner Type <span class="required">*</span></label>
+        <input type="text" name="liner_type" maxlength="120"
+          placeholder="Enter liner type (e.g. ABC abc)"
+          value="${esc(product.liner_type || "")}" required>
+      </div>
+
       <input type="hidden" name="location" value="${esc(product.location || "")}">
 
       <div id="rawMaterialFields"
@@ -593,7 +601,8 @@ function editProduct(id) {
     "location",
     "thickness",
     "size",
-    "color"
+    "color",
+    "liner_type"
   ]) {
     if (form.elements[key]) {
       form.elements[key].value = item[key] ?? "";
@@ -819,7 +828,7 @@ function editProduct(id) {
                         <td><strong>${esc(o.order_number)}</strong></td>
                         <td>${esc(o.customer_name)}</td>
                         <td>${esc(displayType)}</td>
-                        <td>${esc(o.product_name)}</td>
+                        <td>${esc(o.product_name)} <button type="button" class="btn small" data-order-details="${o.id}" aria-expanded="false">Details ▾</button></td>
                         <td>${num(o.quantity, 4)} ${esc(o.unit || "")}</td>
                         <td>${badge(displayStatus)}</td>
                         <td>${date(o.created_at)}</td>
@@ -844,9 +853,32 @@ function editProduct(id) {
                             }
                         </td>
                     </tr>
+                    <tr class="order-product-details hidden" id="order-details-${o.id}">
+                      <td colspan="8">
+                        <div class="inline-product-details">
+                          <strong>Product details</strong>
+                          <span>SKU: ${esc(o.product_sku || "—")}</span>
+                          <span>Type: ${esc(o.product_type || "—")}</span>
+                          <span>Liner Type: ${esc(o.liner_type || "—")}</span>
+                          <span>Thickness: ${esc(o.thickness ?? "—")}</span>
+                          <span>Size: ${esc(o.size || "—")}</span>
+                          <span>Colour: ${esc(o.color || "—")}</span>
+                          <span>Unit: ${esc(o.unit || "—")}</span>
+                        </div>
+                      </td>
+                    </tr>
                 `;
             }).join("")
             : `<tr><td colspan="8">${empty()}</td></tr>`;
+
+        $("#ordersRows").querySelectorAll("[data-order-details]").forEach(button => {
+          button.onclick = () => {
+            const row = document.getElementById(`order-details-${button.dataset.orderDetails}`);
+            row?.classList.toggle("hidden");
+            button.setAttribute("aria-expanded", String(!row?.classList.contains("hidden")));
+            button.textContent = row?.classList.contains("hidden") ? "Details ▾" : "Hide ▴";
+          };
+        });
 
         $("#ordersRows")
             .querySelectorAll("select[data-transition]")
