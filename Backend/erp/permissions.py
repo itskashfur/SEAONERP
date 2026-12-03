@@ -19,7 +19,7 @@ PERMISSION_ALIASES = {
     # Viewsets use a single write gate; roles are configured with the more
     # specific actions shown in the Admin panel.
     "inventory.write": ("inventory.adjust", "inventory.import"),
-    "orders.write": ("orders.create", "orders.approve", "orders.dispatch"),
+    "orders.write": ("orders.create", "orders.approve", "orders.dispatch", "orders.status.update"),
     "production.write": ("production.start", "production.complete"),
 }
 
