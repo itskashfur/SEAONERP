@@ -232,7 +232,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       if(page==="inventory"){state.inventory=await API.inventory.list();state.products=await API.products.list();return renderInventory();}
       if(page==="orders"){state.products=await API.products.list();return renderOrders();}
       if(page==="order-list"){state.orders=await API.orders.list();return renderOrderList();}
-      if(page==="production"){state.production=await API.production.list();state.products=await API.products.list();return renderProduction();}
+      if(page==="production"){state.orders=await API.orders.list();return renderReceivedOrders();}
       if(page==="bom"){state.bom=await API.bom.list();state.products=await API.products.list();return renderBOM();}
       if(page==="warehouse"){state.warehouse=await API.warehouse.list();state.products=await API.products.list();return renderWarehouse();}
       if(page==="returns"){state.returns=await API.returns.list();state.orders=await API.orders.list();return renderReturns();}
@@ -801,12 +801,10 @@ function editProduct(id) {
   function renderOrderList() {
     const statuses = [
         ["", "All Orders"],
-        ["new-order", "In Production"],
         ["in-production", "In Production"],
         ["packed", "Packed"],
-        ["dispatched", "Delivered (legacy)"],
-        ["delivered", "Delivered"],
-        ["successful", "Successful"]
+        ["dispatched", "Dispatched"],
+        ["delivered", "Delivered"]
     ];
     pageEl.innerHTML = `
       <section class="card order-list-section">
@@ -828,7 +826,7 @@ function editProduct(id) {
         const q = $("#orderSearch").value.toLowerCase();
         const status = $("#orderStatus").value;
 
-        const rows = state.orders.filter(o =>
+        const rows = state.orders.filter(o => o.status !== "pending-acceptance" &&
             (!status || o.status === status) &&
             (!q || `${o.order_number} ${o.customer_name} ${o.product_name}`
                 .toLowerCase()
@@ -839,14 +837,11 @@ function editProduct(id) {
             ? rows.map(o => {
                 const next =
                     ["new-order", "in-production"].includes(o.status) ? "packed" :
-                    o.status === "packed" ? "delivered" :
-                    ["delivered", "dispatched"].includes(o.status) ? "successful" :
-                    "";
+                    o.status === "packed" ? "dispatched" :
+                    o.status === "dispatched" ? "delivered" : "";
                 const displayStatus =
                     ["new-order", "in-production"].includes(o.status) ? "In Production" :
-                    o.status === "dispatched" ? "Delivered" :
-                    o.status === "successful" ? "Successful" :
-                    o.status.replaceAll("-", " ");
+                    o.status.replaceAll("-", " ").replace(/\b\w/g, c => c.toUpperCase());
 
                 // Direct order type display mapping
                 const rawType = String(o.order_type || "")
@@ -860,10 +855,10 @@ function editProduct(id) {
 
                 return `
                     <tr>
-                        <td><strong>${esc(o.order_number)}</strong></td>
+                        <td><button type="button" class="btn small order-number-button" data-order-details="${o.id}" data-short-label="${esc(String(o.order_number || "").slice(-4))}">${esc(String(o.order_number || "").slice(-4))}</button></td>
                         <td>${esc(o.customer_name)}</td>
                         <td>${esc(displayType)}</td>
-                        <td>${esc(o.product_name)} <button type="button" class="btn small" data-order-details="${o.id}" aria-expanded="false">Details ▾</button></td>
+                        <td>${esc(o.product_name)}</td>
                         <td>${num(o.quantity, 4)} ${esc(o.unit || "")}</td>
                         <td>${badge(displayStatus)}</td>
                         <td>${date(o.created_at)}</td>
@@ -878,9 +873,9 @@ function editProduct(id) {
                                             ${
                                                 next === "packed"
                                                     ? "Mark Packed"
-                                                    : next === "delivered"
-                                                    ? "Mark Delivered"
-                                                    : "Mark Successful"
+                                                    : next === "dispatched"
+                                                    ? "Mark Dispatched"
+                                                    : "Mark Delivered"
                                             }
                                         </option>
                                     </select>`
@@ -891,7 +886,9 @@ function editProduct(id) {
                     <tr class="order-product-details hidden" id="order-details-${o.id}">
                       <td colspan="8">
                         <div class="inline-product-details">
-                          <strong>Product details</strong>
+                          <strong>Order ${esc(o.order_number)} — Full Details</strong>
+                          <span>Customer: ${esc(o.customer_name || "—")}</span>
+                          <span>Notes: ${esc(o.notes || "—")}</span>
                           <span>SKU: ${esc(o.product_sku || "—")}</span>
                           <span>Type: ${esc(o.product_type || "—")}</span>
                           <span>Liner Type: ${esc(o.liner_type || "—")}</span>
@@ -911,7 +908,7 @@ function editProduct(id) {
             const row = document.getElementById(`order-details-${button.dataset.orderDetails}`);
             row?.classList.toggle("hidden");
             button.setAttribute("aria-expanded", String(!row?.classList.contains("hidden")));
-            button.textContent = row?.classList.contains("hidden") ? "Details ▾" : "Hide ▴";
+            button.textContent = row?.classList.contains("hidden") ? button.dataset.shortLabel : "Hide ▴";
           };
         });
 
@@ -966,8 +963,8 @@ function editProduct(id) {
         </div>
         ${lastLocalNote ? `<div class="local-order-note-highlight"><strong>order created successfully</strong><div><strong>Order:</strong> ${esc(lastLocalNote.order_number)}</div><div><strong>Note:</strong> ${esc(lastLocalNote.note || "No note added.")}</div></div>` : ""}
         <form id="orderForm" class="form-grid">
+          ${field("Customer Name", "customer_name", "text", "Customer name", true)}
           ${isLocal ? "" : `
-            ${field("Customer", "customer_name", "text", "Customer name", true)}
             ${field("Customer email", "customer_email", "email", "")}
             <div class="field full">
               <label for="vendor_emails">CC emails <span class="muted">(optional, multiple allowed)</span></label>
@@ -1090,7 +1087,7 @@ function editProduct(id) {
         submit.textContent = "Creating Order…";
         const data = Object.fromEntries(new FormData(form));
         data.order_type = selectedOrderType();
-        data.customer_name = isLocal ? "Post Order" : String(data.customer_name || "").trim();
+        data.customer_name = String(data.customer_name || "").trim();
         data.product = Number(data.product);
         data.quantity = Number(data.quantity);
         delete data.product_category;
@@ -1110,11 +1107,8 @@ function editProduct(id) {
           if (isLocal) {
             lastLocalNote = { order_number: result.order_number || result.order?.order_number || "Created", note: data.notes || "" };
             renderForm();
-          } else if (result.production_created) {
-            state.page = "production";
-            document.querySelector('[data-page="production"]')?.click();
           } else {
-            await loadPage("orders");
+            await loadPage("production");
           }
         } catch (error) {
           toast(error.message, "error");
@@ -1127,6 +1121,43 @@ function editProduct(id) {
     renderForm();
   }
 
+
+  function renderReceivedOrders(){
+    const pending=(state.orders||[]).filter(order=>order.status==="pending-acceptance");
+    pageEl.innerHTML=`
+      <section class="card">
+        <div class="section-head"><h2>Received Orders</h2><p class="muted">Review each new order and accept it to move it into Orders.</p></div>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Action</th></tr></thead>
+          <tbody id="receivedOrderRows">${pending.length?pending.map(o=>`
+            <tr>
+              <td><button class="btn small" data-received-details="${o.id}">${esc(String(o.order_number||"").slice(-4))}</button></td>
+              <td>${esc(o.customer_name||"—")}</td>
+              <td>${esc(o.order_type==="finished"?"Finished":"Semi-Finished")}</td>
+              <td><button class="btn small" data-received-details="${o.id}">${esc(o.product_name||"Product")} · Details</button></td>
+              <td>${num(o.quantity,4)} ${esc(o.unit||"")}</td>
+              <td>${date(o.created_at)}</td>
+              <td><button class="btn primary small" data-accept-order="${o.id}">Accept</button></td>
+            </tr>
+            <tr class="hidden" id="received-details-${o.id}"><td colspan="7"><div class="inline-product-details order-detail-highlight">
+              <strong>Order ${esc(o.order_number)} — Details</strong>
+              <span>Customer: ${esc(o.customer_name||"—")}</span><span>Customer email: ${esc(o.customer_email||"—")}</span>
+              <span>Type: ${esc(o.order_type||"—")}</span><span>Product: ${esc(o.product_name||"—")}</span>
+              <span>SKU: ${esc(o.product_sku||"—")}</span><span>Quantity: ${num(o.quantity,4)} ${esc(o.unit||"")}</span>
+              <span>Notes: ${esc(o.notes||"—")}</span>
+            </div></td></tr>`).join(""):`<tr><td colspan="7">${empty("No orders are waiting for acceptance.")}</td></tr>`}</tbody>
+        </table></div>
+      </section>`;
+    pageEl.querySelectorAll("[data-received-details]").forEach(btn=>btn.onclick=()=>{
+      const row=document.getElementById(`received-details-${btn.dataset.receivedDetails}`);
+      row?.classList.toggle("hidden");
+    });
+    pageEl.querySelectorAll("[data-accept-order]").forEach(btn=>btn.onclick=async()=>{
+      btn.disabled=true;btn.textContent="Accepting…";
+      try{await API.orders.accept(btn.dataset.acceptOrder);toast("Order accepted and moved to Orders.");await loadPage("production");}
+      catch(error){toast(error.message,"error");btn.disabled=false;btn.textContent="Accept";}
+    });
+  }
 
   function renderProduction(){
     pageEl.innerHTML=`<div class="section-head"><div><h2>Production Queue</h2><p class="muted">Work orders, output and completion.</p></div><button class="btn primary" data-action="add">+ Start Production</button></div>
