@@ -80,7 +80,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const can=(code)=>perms.includes("*")||perms.includes(code);
   const menuPermission={
     dashboard:"dashboard.view",notifications:"notifications.view",
-    inventory:"inventory.view",orders:"orders.view","order-list":"orders.view",production:"production.view",
+    inventory:"inventory.view",orders:"orders.create","order-list":"orders.view",production:"orders.approve",
     bom:"bom.read",warehouse:"warehouse.receive",returns:"returns.view",fifo:"inventory.fifo",reports:"reports.view"
   };
   // Remove the dashboard navigation entirely for users without dashboard.view.
@@ -210,6 +210,21 @@ document.addEventListener("DOMContentLoaded", async()=>{
   // Fetch the server-owned data needed by a screen, then render that screen.
   // Keeping reads here prevents stale cross-screen state after mutations.
   async function loadPage(page){
+    const pagePermission = {
+      dashboard:"dashboard.view", inventory:"inventory.view",
+      orders:"orders.create", "order-list":"orders.view",
+      production:"orders.approve", bom:"bom.read", warehouse:"warehouse.receive",
+      returns:"returns.view", fifo:"inventory.fifo", reports:"reports.view",
+      notifications:"notifications.view"
+    };
+    const required = pagePermission[page];
+    if (required && !can(required)) {
+      toast("You do not have permission to access this section.", "error");
+      const firstAllowed = [...document.querySelectorAll(".nav-item[data-page]")]
+        .find(btn => !btn.classList.contains("hidden"));
+      if (firstAllowed && firstAllowed.dataset.page !== page) return loadPage(firstAllowed.dataset.page);
+      return;
+    }
     if (page === "dashboard" && !can("dashboard.view")) {
       const firstAllowed = [...document.querySelectorAll(".nav-item[data-page]")]
         .find(btn => !btn.classList.contains("hidden"));
@@ -806,6 +821,7 @@ function editProduct(id) {
         ["dispatched", "Dispatched"],
         ["delivered", "Delivered"]
     ];
+    const canViewCustomer = can("orders.customer_details");
     pageEl.innerHTML = `
       <section class="card order-list-section">
         <div class="section-head"><h2>Orders</h2></div>
@@ -817,7 +833,7 @@ function editProduct(id) {
         </div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Product</th><th>Qty</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Order</th>${canViewCustomer ? "<th>Customer</th>" : ""}<th>Type</th><th>Product</th><th>Qty</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
                 <tbody id="ordersRows"></tbody>
             </table>
         </div>
@@ -828,7 +844,7 @@ function editProduct(id) {
 
         const rows = state.orders.filter(o => o.status !== "pending-acceptance" &&
             (!status || o.status === status) &&
-            (!q || `${o.order_number} ${o.customer_name} ${o.product_name}`
+            (!q || `${o.order_number} ${canViewCustomer ? (o.customer_name || "") : ""} ${o.product_name}`
                 .toLowerCase()
                 .includes(q))
         );
@@ -856,7 +872,7 @@ function editProduct(id) {
                 return `
                     <tr>
                         <td><button type="button" class="btn small order-number-button" data-order-details="${o.id}" data-short-label="${esc(String(o.order_number || "").slice(-4))}">${esc(String(o.order_number || "").slice(-4))}</button></td>
-                        <td>${esc(o.customer_name)}</td>
+                        ${canViewCustomer ? `<td>${esc(o.customer_name || "—")}</td>` : ""}
                         <td>${esc(displayType)}</td>
                         <td>${esc(o.product_name)}</td>
                         <td>${num(o.quantity, 4)} ${esc(o.unit || "")}</td>
@@ -887,7 +903,7 @@ function editProduct(id) {
                       <td colspan="8">
                         <div class="inline-product-details">
                           <strong>Order ${esc(o.order_number)} — Full Details</strong>
-                          <span>Customer: ${esc(o.customer_name || "—")}</span>
+                          ${canViewCustomer ? `<span>Customer: ${esc(o.customer_name || "—")}</span>` : ""}
                           <span>Notes: ${esc(o.notes || "—")}</span>
                           <span>SKU: ${esc(o.product_sku || "—")}</span>
                           <span>Type: ${esc(o.product_type || "—")}</span>
@@ -901,7 +917,7 @@ function editProduct(id) {
                     </tr>
                 `;
             }).join("")
-            : `<tr><td colspan="8">${empty()}</td></tr>`;
+            : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty()}</td></tr>`;
 
         $("#ordersRows").querySelectorAll("[data-order-details]").forEach(button => {
           button.onclick = () => {
@@ -1123,29 +1139,30 @@ function editProduct(id) {
 
 
   function renderReceivedOrders(){
+    const canViewCustomer = can("orders.customer_details");
     const pending=(state.orders||[]).filter(order=>order.status==="pending-acceptance");
     pageEl.innerHTML=`
       <section class="card">
         <div class="section-head"><h2>Received Orders</h2><p class="muted">Review each new order and accept it to move it into Orders.</p></div>
         <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Action</th></tr></thead>
+          <thead><tr><th>Order</th>${canViewCustomer ? "<th>Customer</th>" : ""}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Action</th></tr></thead>
           <tbody id="receivedOrderRows">${pending.length?pending.map(o=>`
             <tr>
               <td><button class="btn small" data-received-details="${o.id}">${esc(String(o.order_number||"").slice(-4))}</button></td>
-              <td>${esc(o.customer_name||"—")}</td>
+              ${canViewCustomer ? `<td>${esc(o.customer_name||"—")}</td>` : ""}
               <td>${esc(o.order_type==="finished"?"Finished":"Semi-Finished")}</td>
               <td><button class="btn small" data-received-details="${o.id}">${esc(o.product_name||"Product")} · Details</button></td>
               <td>${num(o.quantity,4)} ${esc(o.unit||"")}</td>
               <td>${date(o.created_at)}</td>
               <td><button class="btn primary small" data-accept-order="${o.id}">Accept</button></td>
             </tr>
-            <tr class="hidden" id="received-details-${o.id}"><td colspan="7"><div class="inline-product-details order-detail-highlight">
+            <tr class="hidden" id="received-details-${o.id}"><td colspan="${canViewCustomer ? 7 : 6}"><div class="inline-product-details order-detail-highlight">
               <strong>Order ${esc(o.order_number)} — Details</strong>
-              <span>Customer: ${esc(o.customer_name||"—")}</span><span>Customer email: ${esc(o.customer_email||"—")}</span>
+              ${canViewCustomer ? `<span>Customer: ${esc(o.customer_name||"—")}</span><span>Customer email: ${esc(o.customer_email||"—")}</span>` : ""}
               <span>Type: ${esc(o.order_type||"—")}</span><span>Product: ${esc(o.product_name||"—")}</span>
               <span>SKU: ${esc(o.product_sku||"—")}</span><span>Quantity: ${num(o.quantity,4)} ${esc(o.unit||"")}</span>
               <span>Notes: ${esc(o.notes||"—")}</span>
-            </div></td></tr>`).join(""):`<tr><td colspan="7">${empty("No orders are waiting for acceptance.")}</td></tr>`}</tbody>
+            </div></td></tr>`).join(""):`<tr><td colspan="${canViewCustomer ? 7 : 6}">${empty("No orders are waiting for acceptance.")}</td></tr>`}</tbody>
         </table></div>
       </section>`;
     pageEl.querySelectorAll("[data-received-details]").forEach(btn=>btn.onclick=()=>{
