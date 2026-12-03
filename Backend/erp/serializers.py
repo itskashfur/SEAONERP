@@ -1,7 +1,7 @@
 # SERIALIZERS: convert Django database objects to JSON and validate incoming JSON.
 from rest_framework import serializers
 from .models import *
-from .permissions import role_permission_codes
+from .permissions import role_permission_codes, user_can
 
 class NonNegativeFieldsMixin:
     """Reject negative physical quantities, weights, measurements and costs."""
@@ -88,6 +88,16 @@ class OrderSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
         attrs["vendor_emails"] = recipients
         attrs["vendor_email"] = recipients[0] if recipients else ""
         return attrs
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        # Customer PII is only returned to users explicitly granted this permission.
+        if not user_can(user, "orders.customer_details"):
+            for field in ("customer_name", "customer_email", "vendor_email", "vendor_emails", "vendor_whatsapp"):
+                data.pop(field, None)
+        return data
 
     class Meta:
         model=Order
