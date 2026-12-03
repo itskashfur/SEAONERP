@@ -929,7 +929,7 @@ function editProduct(id) {
           <button type="button" class="order-mode-tab ${isLocal ? "active" : ""}" data-order-mode="local" role="tab" aria-selected="${isLocal}">Post Order</button>
           <button type="button" class="order-mode-tab ${!isLocal ? "active" : ""}" data-order-mode="outer" role="tab" aria-selected="${!isLocal}">Email Order</button>
         </div>
-        ${lastLocalNote ? `<div ${field("Customer", "customer_name", "text", "Customer name", true)} class="local-order-note-highlight"><strong>order created successfully</strong><div><strong>Order:</strong> ${esc(lastLocalNote.order_number)}</div><div><strong>Note:</strong> ${esc(lastLocalNote.note || "No note added.")}</div></div>` : ""}
+        ${lastLocalNote ? `<div class="local-order-note-highlight"><strong>order created successfully</strong><div><strong>Order:</strong> ${esc(lastLocalNote.order_number)}</div><div><strong>Note:</strong> ${esc(lastLocalNote.note || "No note added.")}</div></div>` : ""}
         <form id="orderForm" class="form-grid">
           ${isLocal ? "" : `
             ${field("Customer", "customer_name", "text", "Customer name", true)}
