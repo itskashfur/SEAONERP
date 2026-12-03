@@ -3015,3 +3015,14 @@ body:has(#adminNav) .sidebar-bottom {
 }
 .inline-product-details strong { width: 100%; color: #172033; }
 .order-product-details td { padding: 10px 14px !important; background: #f8fafc; }
+
+
+/* Order workflow: received-order details and clickable order reference */
+.order-number-button { font-weight: 700; letter-spacing: .04em; }
+.order-detail-highlight {
+  display: flex; flex-wrap: wrap; gap: 10px 18px;
+  padding: 16px; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb;
+  border-radius: 10px; background: #eff6ff; color: #1e3a8a;
+}
+.order-detail-highlight strong { flex-basis: 100%; }
+[data-accept-order] { white-space: nowrap; }
