@@ -31,7 +31,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
     return;
   }
 
-  const state={page:"dashboard",products:[],orders:[],inventory:[],production:[],bom:[],returns:[],batches:[],warehouse:[]};
+  const state={page:null,products:[],orders:[],inventory:[],production:[],bom:[],returns:[],batches:[],warehouse:[]};
   const role=Auth.user()?.role||"viewer";
   const $=s=>document.querySelector(s);
   const pageEl=$("#page");
@@ -83,10 +83,30 @@ document.addEventListener("DOMContentLoaded", async()=>{
     inventory:"inventory.view",orders:"orders.view","order-list":"orders.view",production:"production.view",
     bom:"bom.read",warehouse:"warehouse.receive",returns:"returns.view",fifo:"inventory.fifo",reports:"reports.view"
   };
+  // Remove the dashboard navigation entirely for users without dashboard.view.
+  // This avoids exposing the feature through labels, active states or navigation.
   document.querySelectorAll(".nav-item[data-page]").forEach(btn=>{
     const need=menuPermission[btn.dataset.page];
-    if(need && !can(need)) btn.classList.add("hidden");
+    if(need && !can(need)) {
+      if (btn.dataset.page === "dashboard") btn.remove();
+      else btn.classList.add("hidden");
+    } else if (btn.dataset.page === "dashboard") {
+      btn.classList.remove("hidden");
+    }
   });
+
+  const availableNavItems = [...document.querySelectorAll(".nav-item[data-page]")]
+    .filter(btn => !btn.classList.contains("hidden"));
+  const initialPage = availableNavItems[0]?.dataset.page || null;
+  if (initialPage) {
+    state.page = initialPage;
+    availableNavItems.forEach(btn => btn.classList.toggle("active", btn.dataset.page === initialPage));
+  } else {
+    state.page = null;
+    $("#pageTitle").textContent = "No modules assigned";
+    $("#pageSubtitle").textContent = "";
+    pageEl.innerHTML = '<div class="card"><div class="empty">Your account does not currently have access to any modules. Please contact your administrator.</div></div>';
+  }
 
   const sidebar = $("#sidebar");
   const sidebarOverlay = $("#sidebarOverlay");
@@ -190,6 +210,21 @@ document.addEventListener("DOMContentLoaded", async()=>{
   // Fetch the server-owned data needed by a screen, then render that screen.
   // Keeping reads here prevents stale cross-screen state after mutations.
   async function loadPage(page){
+    if (page === "dashboard" && !can("dashboard.view")) {
+      const firstAllowed = [...document.querySelectorAll(".nav-item[data-page]")]
+        .find(btn => !btn.classList.contains("hidden"));
+      if (firstAllowed) {
+        state.page = firstAllowed.dataset.page;
+        return loadPage(state.page);
+      }
+      state.page = null;
+      $("#pageTitle").textContent = "No modules assigned";
+      $("#pageSubtitle").textContent = "";
+      pageEl.innerHTML = '<div class="card"><div class="empty">Your account does not currently have access to any modules. Please contact your administrator.</div></div>';
+      return;
+    }
+    if (!page || !pageInfo[page]) return;
+    state.page = page;
     setHead(page);
     pageEl.innerHTML=`<div class="card"><div class="empty">Loading ${esc(pageInfo[page][0])}...</div></div>`;
     try{
@@ -1735,6 +1770,6 @@ function select(label, name, values = []) {
     `;
 }
 
-  // First screen.
-  loadPage("dashboard");
+  // Open the first module this user is allowed to access.
+  if (state.page) loadPage(state.page);
 });
