@@ -1142,112 +1142,92 @@ function editProduct(id) {
     const canViewCustomer = can("orders.customer_details");
     const canAccept = can("orders.approve") || can("*");
     const allOrders = state.orders || [];
-    const pending = allOrders.filter(order =>
-      order.status === "pending-acceptance" &&
-      (order.received_status || "pending") !== "on-hold"
-    );
-    const onHold = allOrders.filter(order =>
-      order.status === "pending-acceptance" &&
-      order.received_status === "on-hold"
-    );
-    const history = allOrders.filter(order =>
-      ["accepted", "on-hold"].includes(order.received_status) &&
-      order.status !== "pending-acceptance"
-    );
-
+    const pending = allOrders.filter(order => order.status === "pending-acceptance" && (order.received_status || "pending") !== "on-hold");
+    const onHold = allOrders.filter(order => order.status === "pending-acceptance" && order.received_status === "on-hold");
+    const history = allOrders.filter(order => ["accepted", "on-hold"].includes(order.received_status) && order.status !== "pending-acceptance");
     const customerHead = canViewCustomer ? "<th>Customer</th>" : "";
     const customerCell = order => canViewCustomer ? `<td>${esc(order.customer_name || "—")}</td>` : "";
+    const detailsRow = order => `
+      <tr class="order-product-details hidden" id="received-order-details-${order.id}">
+        <td colspan="${canViewCustomer ? 8 : 7}">
+          <div class="inline-product-details">
+            <strong>Order ${esc(order.order_number || "")} — Full Details</strong>
+            ${canViewCustomer ? `<span>Customer: ${esc(order.customer_name || "—")}</span>` : ""}
+            <span>Notes: ${esc(order.notes || "—")}</span>
+            <span>SKU: ${esc(order.product_sku || "—")}</span>
+            <span>Type: ${esc(order.product_type || "—")}</span>
+            <span>Liner Type: ${esc(order.liner_type || "—")}</span>
+            <span>Thickness: ${esc(order.thickness ?? "—")}</span>
+            <span>Size: ${esc(order.size || "—")}</span>
+            <span>Colour: ${esc(order.color || "—")}</span>
+            <span>Unit: ${esc(order.unit || "—")}</span>
+          </div>
+        </td>
+      </tr>`;
     const orderRows = (rows, isHeld = false) => rows.length ? rows.map(order => `
-      <tr data-search="${esc(order.order_number || "")}">
-        <td><strong title="${esc(order.order_number || "")}">${esc(String(order.order_number || "").slice(-4))}</strong></td>
+      <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""} ${canViewCustomer ? (order.customer_name || "") : ""}`)}">
+        <td><button type="button" class="btn small order-number-button" data-received-order-details="${order.id}" data-short-label="${esc(String(order.order_number || "").slice(-4))}" aria-expanded="false">${esc(String(order.order_number || "").slice(-4))}</button></td>
         ${customerCell(order)}
         <td>${esc(order.order_type === "finished" ? "Finished" : "Semi-Finished")}</td>
         <td>${esc(order.product_name || "—")}</td>
         <td>${num(order.quantity,4)} ${esc(order.unit || "")}</td>
         <td>${date(order.created_at)}</td>
-        <td>${badge(order.received_status === "on-hold" ? "On Hold" : "Pending")}</td>
-        <td>${canAccept ? (isHeld
-          ? `<button class="btn small" data-release-order="${order.id}">Release</button>`
-          : `<button class="btn primary small" data-accept-order="${order.id}">Accept</button> <button class="btn small" data-hold-order="${order.id}">Hold</button>`) : "View only"}</td>
-      </tr>`).join("") : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty("No orders in this list.")}</td></tr>`;
-
+        <td>${badge(isHeld ? "On Hold" : "Pending")}</td>
+        <td>${canAccept && !isHeld ? `<button class="btn primary small" data-accept-order="${order.id}">Accept</button>` : "—"}</td>
+      </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty("No orders in this list.")}</td></tr>`;
     const historyRows = history.length ? history.map(order => `
-      <tr data-search="${esc(order.order_number || "")}">
-        <td><strong title="${esc(order.order_number || "")}">${esc(String(order.order_number || "").slice(-4))}</strong></td>
+      <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""} ${canViewCustomer ? (order.customer_name || "") : ""}`)}">
+        <td><button type="button" class="btn small order-number-button" data-received-order-details="${order.id}" data-short-label="${esc(String(order.order_number || "").slice(-4))}" aria-expanded="false">${esc(String(order.order_number || "").slice(-4))}</button></td>
         ${customerCell(order)}
         <td>${esc(order.order_type === "finished" ? "Finished" : "Semi-Finished")}</td>
         <td>${esc(order.product_name || "—")}</td>
         <td>${num(order.quantity,4)} ${esc(order.unit || "")}</td>
         <td>${date(order.created_at)}</td>
         <td>${badge(order.received_status === "on-hold" ? "On Hold" : "Accepted")}</td>
-        <td>${canAccept ? (order.received_status === "on-hold"
-          ? `<button class="btn small" data-release-order="${order.id}">Release</button>`
-          : `<button class="btn small" data-hold-order="${order.id}">Put On Hold</button>`) : "—"}</td>
-      </tr>`).join("") : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty("No accepted orders have been stored yet.")}</td></tr>`;
+        <td>—</td>
+      </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty("No accepted orders have been stored yet.")}</td></tr>`;
 
     pageEl.innerHTML = `
       <section class="card">
-        <div class="section-head">
-          <div><h2>Received Orders</h2><p class="muted">Review incoming orders and accept them into the Orders section.</p></div>
-        </div>
-        <div class="search-toolbar">
-          <input id="receivedOrderSearch" type="search" placeholder="Search order number, product${canViewCustomer ? ", customer" : ""}...">
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody id="receivedOrderRows">${orderRows(pending)}</tbody>
-          </table>
-        </div>
-        ${onHold.length ? `
-          <div class="section-head" style="margin-top:24px"><div><h3>Orders On Hold</h3><p class="muted">These orders are waiting to be released before acceptance.</p></div></div>
-          <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody id="heldOrderRows">${orderRows(onHold, true)}</tbody>
-          </table></div>` : ""}
-      </section>
-      <section class="card" style="margin-top:18px">
-        <div class="section-head"><div><h2>Stored History</h2><p class="muted">Accepted and held orders remain available here for reference.</p></div></div>
-        <div class="search-toolbar">
-          <input id="receivedHistorySearch" type="search" placeholder="Search accepted order number or product${canViewCustomer ? ", customer" : ""}...">
-        </div>
+        <div class="section-head"><div><h2>Received Orders</h2><p class="muted">Review incoming orders and accept them into the Orders section.</p></div></div>
+        <div class="search-toolbar"><input id="receivedOrderSearch" type="search" placeholder="Search order number, product${canViewCustomer ? ", customer" : ""}..."></div>
         <div class="table-wrap"><table class="data-table">
           <thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody id="receivedHistoryRows">${historyRows}</tbody>
+          <tbody id="receivedOrderRows">${orderRows(pending)}</tbody>
         </table></div>
+        ${onHold.length ? `<div class="section-head" style="margin-top:24px"><div><h3>Orders On Hold</h3><p class="muted">Orders previously placed on hold.</p></div></div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="heldOrderRows">${orderRows(onHold, true)}</tbody></table></div>` : ""}
+      </section>
+      <section class="card" style="margin-top:18px">
+        <div class="section-head"><div><h2>Stored History</h2><p class="muted">Accepted orders remain available here for reference.</p></div></div>
+        <div class="search-toolbar"><input id="receivedHistorySearch" type="search" placeholder="Search accepted order number or product${canViewCustomer ? ", customer" : ""}..."></div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedHistoryRows">${historyRows}</tbody></table></div>
       </section>`;
 
-    const receivedSearch = document.getElementById("receivedOrderSearch");
-    receivedSearch?.addEventListener("input", () => {
-      const query = receivedSearch.value.trim().toLowerCase();
-      ["receivedOrderRows", "heldOrderRows"].forEach(id => {
-        document.getElementById(id)?.querySelectorAll("tr").forEach(row => {
-          row.style.display = `${row.textContent} ${row.dataset.search || ""}`.toLowerCase().includes(query) ? "" : "none";
-        });
-      });
+    const bindSearch = (inputId, bodyIds) => document.getElementById(inputId)?.addEventListener("input", event => {
+      const query = event.target.value.trim().toLowerCase();
+      bodyIds.forEach(id => document.getElementById(id)?.querySelectorAll("tr:not(.order-product-details)").forEach(row => {
+        const visible = `${row.textContent} ${row.dataset.search || ""}`.toLowerCase().includes(query);
+        row.style.display = visible ? "" : "none";
+        const details = row.nextElementSibling;
+        if (details?.classList.contains("order-product-details") && !visible) details.style.display = "none";
+      }));
     });
-    const historySearch = document.getElementById("receivedHistorySearch");
-    historySearch?.addEventListener("input", () => {
-      const query = historySearch.value.trim().toLowerCase();
-      document.getElementById("receivedHistoryRows")?.querySelectorAll("tr").forEach(row => {
-        row.style.display = `${row.textContent} ${row.dataset.search || ""}`.toLowerCase().includes(query) ? "" : "none";
-      });
-    });
+    bindSearch("receivedOrderSearch", ["receivedOrderRows", "heldOrderRows"]);
+    bindSearch("receivedHistorySearch", ["receivedHistoryRows"]);
 
-    pageEl.querySelectorAll("[data-accept-order]").forEach(btn=>btn.onclick=async()=>{
-      btn.disabled=true;btn.textContent="Accepting…";
-      try{await API.orders.accept(btn.dataset.acceptOrder);toast("Order accepted and moved to Orders.");await loadPage("production");}
-      catch(error){toast(error.message,"error");btn.disabled=false;btn.textContent="Accept";}
+    pageEl.querySelectorAll("[data-received-order-details]").forEach(button => button.onclick = () => {
+      const row = document.getElementById(`received-order-details-${button.dataset.receivedOrderDetails}`);
+      if (!row) return;
+      row.classList.toggle("hidden");
+      const expanded = !row.classList.contains("hidden");
+      button.setAttribute("aria-expanded", String(expanded));
+      button.textContent = expanded ? "Hide ▴" : button.dataset.shortLabel;
     });
-    pageEl.querySelectorAll("[data-hold-order]").forEach(btn=>btn.onclick=async()=>{
-      btn.disabled=true;
-      try{await API.orders.hold(btn.dataset.holdOrder);toast("Order put on hold.");await loadPage("production");}
-      catch(error){toast(error.message,"error");btn.disabled=false;}
-    });
-    pageEl.querySelectorAll("[data-release-order]").forEach(btn=>btn.onclick=async()=>{
-      btn.disabled=true;
-      try{await API.orders.release(btn.dataset.releaseOrder);toast("Order released from hold.");await loadPage("production");}
-      catch(error){toast(error.message,"error");btn.disabled=false;}
+    pageEl.querySelectorAll("[data-accept-order]").forEach(btn => btn.onclick = async () => {
+      btn.disabled = true; btn.textContent = "Accepting…";
+      try { await API.orders.accept(btn.dataset.acceptOrder); toast("Order accepted and moved to Orders."); await loadPage("production"); }
+      catch (error) { toast(error.message, "error"); btn.disabled = false; btn.textContent = "Accept"; }
     });
   }
 
