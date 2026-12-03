@@ -20,6 +20,8 @@ PERMISSION_ALIASES = {
     # specific actions shown in the Admin panel.
     "inventory.write": ("inventory.adjust", "inventory.import"),
     "orders.write": ("orders.create", "orders.approve", "orders.dispatch", "orders.status.update"),
+    # The shared orders endpoint serves both the Orders list and Received Orders.
+    "orders.received.view": ("orders.view", "orders.approve"),
     "production.write": ("production.start", "production.complete"),
 }
 
