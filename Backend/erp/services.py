@@ -190,13 +190,13 @@ def create_order_workflow(order):
         raise ValueError(availability["message"])
     if str(order.order_type).strip().lower() in {"finished", "readymade"}:
         consume_order_stock(order.product, order.quantity, f"Order {order.order_number}")
-        order.status = "in-production"
+        order.status = "new-order"
         order.save(update_fields=["status"])
     else:
         for item in BOMItem.objects.select_related("component_product").filter(product=order.product):
             required = order.quantity * item.quantity_per_unit
             consume_order_stock(item.component_product, required, f"Order {order.order_number} BOM reservation")
-        order.status = "in-production"
+        order.status = "new-order"
         order.save(update_fields=["status"])
         ProductionOrder.objects.create(
             production_number=f"PROD-{order.order_number}", product=order.product,
