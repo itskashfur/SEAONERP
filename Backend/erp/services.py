@@ -190,7 +190,7 @@ def create_order_workflow(order):
         raise ValueError(availability["message"])
     if str(order.order_type).strip().lower() in {"finished", "readymade"}:
         consume_order_stock(order.product, order.quantity, f"Order {order.order_number}")
-        order.status = "new-order"
+        order.status = "in-production"
         order.save(update_fields=["status"])
     else:
         for item in BOMItem.objects.select_related("component_product").filter(product=order.product):
