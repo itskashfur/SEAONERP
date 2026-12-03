@@ -781,19 +781,18 @@ function editProduct(id) {
         ["dispatched", "Dispatched"],
         ["delivered", "Successful"]
     ];
-    const canViewCustomer = can("orders.customer_details");
     pageEl.innerHTML = `
       <section class="card order-list-section">
         <div class="section-head"><h2>Orders</h2></div>
         <div class="filters">
-            <input id="orderSearch" placeholder="Search order, customer or product">
+            <input id="orderSearch" placeholder="Search order or product">
             <select id="orderStatus">
                 ${statuses.map(x => `<option value="${x[0]}">${x[1]}</option>`).join("")}
             </select>
         </div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Order</th>${canViewCustomer ? "<th>Customer</th>" : ""}<th>Type</th><th>Product</th><th>Qty</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
                 <tbody id="ordersRows"></tbody>
             </table>
         </div>
@@ -804,7 +803,7 @@ function editProduct(id) {
 
         const rows = state.orders.filter(o => o.status !== "pending-acceptance" &&
             (!status || o.status === status) &&
-            (!q || `${o.order_number} ${canViewCustomer ? (o.customer_name || "") : ""} ${o.product_name}`
+            (!q || `${o.order_number} ${o.product_name}`
                 .toLowerCase()
                 .includes(q))
         );
@@ -833,7 +832,6 @@ function editProduct(id) {
                 return `
                     <tr>
                         <td><button type="button" class="btn small order-number-button" data-order-details="${o.id}" data-short-label="${esc(String(o.order_number || "").slice(-4))}">${esc(String(o.order_number || "").slice(-4))}</button></td>
-                        ${canViewCustomer ? `<td>${esc(o.customer_name || "—")}</td>` : ""}
                         <td>${esc(displayType)}</td>
                         <td>${esc(o.product_name)}</td>
                         <td>${num(o.quantity, 4)} ${esc(o.unit || "")}</td>
@@ -863,10 +861,9 @@ function editProduct(id) {
                         </td>
                     </tr>
                     <tr class="order-product-details hidden" id="order-details-${o.id}">
-                      <td colspan="8">
+                      <td colspan="7">
                         <div class="inline-product-details">
                           <strong>Order ${esc(o.order_number)} — Full Details</strong>
-                          ${canViewCustomer ? `<span>Customer: ${esc(o.customer_name || "—")}</span>` : ""}
                           <span>Notes: ${esc(o.notes || "—")}</span>
                           <span>SKU: ${esc(o.product_sku || "—")}</span>
                           <span>Type: ${esc(o.product_type || "—")}</span>
@@ -880,7 +877,7 @@ function editProduct(id) {
                     </tr>
                 `;
             }).join("")
-            : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty()}</td></tr>`;
+            : `<tr><td colspan="7">${empty()}</td></tr>`;
 
         $("#ordersRows").querySelectorAll("[data-order-details]").forEach(button => {
           button.onclick = () => {
@@ -1102,20 +1099,16 @@ function editProduct(id) {
 
 
   function renderReceivedOrders(){
-    const canViewCustomer = can("orders.customer_details");
     const canAccept = can("orders.approve") || can("*");
     const allOrders = state.orders || [];
     const pending = allOrders.filter(order => order.status === "pending-acceptance" && (order.received_status || "pending") !== "on-hold");
     const onHold = allOrders.filter(order => order.status === "pending-acceptance" && order.received_status === "on-hold");
     const history = allOrders.filter(order => ["accepted", "on-hold"].includes(order.received_status) && order.status !== "pending-acceptance");
-    const customerHead = canViewCustomer ? "<th>Customer</th>" : "";
-    const customerCell = order => canViewCustomer ? `<td>${esc(order.customer_name || "—")}</td>` : "";
     const detailsRow = order => `
       <tr class="order-product-details hidden" id="received-order-details-${order.id}">
-        <td colspan="${canViewCustomer ? 8 : 7}">
+        <td colspan="7">
           <div class="inline-product-details">
             <strong>Order ${esc(order.order_number || "")} — Full Details</strong>
-            ${canViewCustomer ? `<span>Customer: ${esc(order.customer_name || "—")}</span>` : ""}
             <span>Notes: ${esc(order.notes || "—")}</span>
             <span>SKU: ${esc(order.product_sku || "—")}</span>
             <span>Type: ${esc(order.product_type || "—")}</span>
@@ -1128,43 +1121,41 @@ function editProduct(id) {
         </td>
       </tr>`;
     const orderRows = (rows, isHeld = false) => rows.length ? rows.map(order => `
-      <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""} ${canViewCustomer ? (order.customer_name || "") : ""}`)}">
+      <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""}`)}">
         <td><button type="button" class="btn small order-number-button" data-received-order-details="${order.id}" data-short-label="${esc(String(order.order_number || "").slice(-4))}" aria-expanded="false">${esc(String(order.order_number || "").slice(-4))}</button></td>
-        ${customerCell(order)}
         <td>${esc(order.order_type === "finished" ? "Finished" : "Semi-Finished")}</td>
         <td>${esc(order.product_name || "—")}</td>
         <td>${num(order.quantity,4)} ${esc(order.unit || "")}</td>
         <td>${date(order.created_at)}</td>
         <td>${badge(isHeld ? "On Hold" : "Pending")}</td>
         <td>${canAccept && !isHeld ? `<button class="btn primary small" data-accept-order="${order.id}">Accept</button>` : "—"}</td>
-      </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty("No orders in this list.")}</td></tr>`;
+      </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="7">${empty("No orders in this list.")}</td></tr>`;
     const historyRows = history.length ? history.map(order => `
-      <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""} ${canViewCustomer ? (order.customer_name || "") : ""}`)}">
+      <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""}`)}">
         <td><button type="button" class="btn small order-number-button" data-received-order-details="${order.id}" data-short-label="${esc(String(order.order_number || "").slice(-4))}" aria-expanded="false">${esc(String(order.order_number || "").slice(-4))}</button></td>
-        ${customerCell(order)}
         <td>${esc(order.order_type === "finished" ? "Finished" : "Semi-Finished")}</td>
         <td>${esc(order.product_name || "—")}</td>
         <td>${num(order.quantity,4)} ${esc(order.unit || "")}</td>
         <td>${date(order.created_at)}</td>
         <td>${badge(order.received_status === "on-hold" ? "On Hold" : "Accepted")}</td>
         <td>—</td>
-      </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="${canViewCustomer ? 8 : 7}">${empty("No accepted orders have been stored yet.")}</td></tr>`;
+      </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="7">${empty("No accepted orders have been stored yet.")}</td></tr>`;
 
     pageEl.innerHTML = `
       <section class="card">
         <div class="section-head"><div><h2>Received Orders</h2><p class="muted">Review incoming orders and accept them into the Orders section.</p></div></div>
-        <div class="search-toolbar"><input id="receivedOrderSearch" type="search" placeholder="Search order number, product${canViewCustomer ? ", customer" : ""}..."></div>
+        <div class="search-toolbar"><input id="receivedOrderSearch" type="search" placeholder="Search order number or product..."></div>
         <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
+          <thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
           <tbody id="receivedOrderRows">${orderRows(pending)}</tbody>
         </table></div>
         ${onHold.length ? `<div class="section-head" style="margin-top:24px"><div><h3>Orders On Hold</h3><p class="muted">Orders previously placed on hold.</p></div></div>
-          <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="heldOrderRows">${orderRows(onHold, true)}</tbody></table></div>` : ""}
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="heldOrderRows">${orderRows(onHold, true)}</tbody></table></div>` : ""}
       </section>
       <section class="card" style="margin-top:18px">
         <div class="section-head"><div><h2>Stored History</h2><p class="muted">Accepted orders remain available here for reference.</p></div></div>
-        <div class="search-toolbar"><input id="receivedHistorySearch" type="search" placeholder="Search accepted order number or product${canViewCustomer ? ", customer" : ""}..."></div>
-        <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th>${customerHead}<th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedHistoryRows">${historyRows}</tbody></table></div>
+        <div class="search-toolbar"><input id="receivedHistorySearch" type="search" placeholder="Search accepted order number or product..."></div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedHistoryRows">${historyRows}</tbody></table></div>
       </section>`;
 
     const bindSearch = (inputId, bodyIds) => document.getElementById(inputId)?.addEventListener("input", event => {
@@ -1196,8 +1187,8 @@ function editProduct(id) {
 
   function renderProduction(){
     pageEl.innerHTML=`<div class="section-head"><div><h2>Production Queue</h2><p class="muted">Work orders, output and completion.</p></div><button class="btn primary" data-action="add">+ Start Production</button></div>
-      <div class="search-toolbar"><input id="productionSearch" type="search" placeholder="Search job, product, customer or operator..."></div>
-      <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Job</th><th>Product</th><th>Customer</th><th>Qty</th><th>Produced</th><th>Operator</th><th>Status</th><th>Action</th></tr></thead><tbody id="productionRows">${state.production.length?state.production.map(p=>`<tr><td>${esc(p.production_number)}</td><td>${esc(p.product_name)}</td><td>${esc(p.customer_name||"-")}</td><td>${num(p.quantity)}</td><td>${num(p.produced_quantity)}</td><td>${esc(p.assigned_to||"-")}</td><td>${badge(p.status)}</td><td>${p.status!=="completed"?`<button class="btn small" data-complete="${p.id}">Complete</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="8">${empty()}</td></tr>`}</tbody></table></div></div>`;
+      <div class="search-toolbar"><input id="productionSearch" type="search" placeholder="Search job, product or operator..."></div>
+      <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Job</th><th>Product</th><th>Qty</th><th>Produced</th><th>Operator</th><th>Status</th><th>Action</th></tr></thead><tbody id="productionRows">${state.production.length?state.production.map(p=>`<tr><td>${esc(p.production_number)}</td><td>${esc(p.product_name)}</td><td>${num(p.quantity)}</td><td>${num(p.produced_quantity)}</td><td>${esc(p.assigned_to||"-")}</td><td>${badge(p.status)}</td><td>${p.status!=="completed"?`<button class="btn small" data-complete="${p.id}">Complete</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="8">${empty()}</td></tr>`}</tbody></table></div></div>`;
     bindTableSearch("productionSearch","productionRows");
     pageEl.querySelector('[data-action="add"]').onclick=addProduction;
     pageEl.querySelectorAll("[data-complete]").forEach(b=>b.onclick=async()=>{try{await API.production.complete(b.dataset.complete);toast("Production completed.");loadPage("production")}catch(e){toast(e.message,"error")}});
@@ -1257,14 +1248,14 @@ function editProduct(id) {
   function renderReturns(){
     const labels={requested:"Return Created",received:"Return Accepted",inspection:"Mark Packed",repair:"Dispatched",replacement:"Delivered",redelivery:"Return Completed",closed:"Return Completed"};
     pageEl.innerHTML=`<div class="section-head"><div><h2>Returns</h2><p class="muted">Return Created → Return Accepted → Mark Packed → Dispatched → Delivered → Return Completed.</p></div><button class="btn primary" data-action="add">+ New Return</button></div>
-    <div class="search-toolbar"><input id="returnsSearch" type="search" placeholder="Search order, customer, product, reason or status..."></div>
-    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Reason</th><th>Status</th><th>Mode</th><th>Action</th></tr></thead><tbody id="returnsRows">${state.returns.length?state.returns.map(x=>{const next=["requested","received","inspection","repair","replacement","redelivery","closed"][Math.min(["requested","received","inspection","repair","replacement","redelivery","closed"].indexOf(x.status)+1,6)];return `<tr><td>${esc(x.order_number)}</td><td>${esc(x.customer_name)}</td><td>${esc(x.product_name)}</td><td>${esc(x.reason)}</td><td>${badge(labels[x.status]||x.status)}</td><td>${esc(x.replacement_mode)}</td><td>${x.status!=="closed"?`<select class="form-control return-action-select" data-return-action="${x.id}"><option value="">Select action</option><option value="${next}">${labels[next]||next}</option></select>`:"Completed"}</td></tr>`}).join(""):`<tr><td colspan="7">${empty()}</td></tr>`}</tbody></table></div></div>`;
+    <div class="search-toolbar"><input id="returnsSearch" type="search" placeholder="Search order, product, reason or status..."></div>
+    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Product</th><th>Reason</th><th>Status</th><th>Mode</th><th>Action</th></tr></thead><tbody id="returnsRows">${state.returns.length?state.returns.map(x=>{const next=["requested","received","inspection","repair","replacement","redelivery","closed"][Math.min(["requested","received","inspection","repair","replacement","redelivery","closed"].indexOf(x.status)+1,6)];return `<tr><td>${esc(x.order_number)}</td><td>${esc(x.product_name)}</td><td>${esc(x.reason)}</td><td>${badge(labels[x.status]||x.status)}</td><td>${esc(x.replacement_mode)}</td><td>${x.status!=="closed"?`<select class="form-control return-action-select" data-return-action="${x.id}"><option value="">Select action</option><option value="${next}">${labels[next]||next}</option></select>`:"Completed"}</td></tr>`}).join(""):`<tr><td colspan="7">${empty()}</td></tr>`}</tbody></table></div></div>`;
     bindTableSearch("returnsSearch","returnsRows");
     pageEl.querySelector('[data-action="add"]').onclick=addReturn;
     pageEl.querySelectorAll("[data-return-action]").forEach(sel=>sel.onchange=async()=>{const status=sel.value;if(!status)return;sel.disabled=true;try{await API.returns.update(sel.dataset.returnAction,{status});toast("Return status updated.");loadPage("returns")}catch(e){toast(e.message,"error");sel.disabled=false;sel.value=""}});
   }
   function addReturn(){
-    const options=state.orders.map(o=>`<option value="${o.id}">${esc(o.order_number)} — ${esc(o.customer_name)}</option>`).join("");
+    const options=state.orders.map(o=>`<option value="${o.id}">${esc(o.order_number)}</option>`).join("");
     const m=modal("Create Return",`<form id="returnForm" class="form-grid">
       <div class="field full"><label>Order</label><select name="order">${options}</select></div>
       ${field("Returned quantity", "return_quantity", "number", "Defaults to full order quantity", true)}
@@ -1318,17 +1309,17 @@ function editProduct(id) {
   const reportGroups=["Daily","Weekly","Monthly","Quarterly","Yearly"];
   const reportConfig={
     orders:{title:"Orders Report",dateKey:"created_at",columns:[
-      ["Order Number","order_number"],["Date","created_at"],["Customer","customer_name"],["Product","product_name"],["Type","order_type"],["Quantity","quantity"],["Status","status"]]},
+      ["Order Number","order_number"],["Date","created_at"],["Product","product_name"],["Type","order_type"],["Quantity","quantity"],["Status","status"]]},
     inventory:{title:"Inventory Report",dateKey:"updated_at",columns:[
       ["Product","product_name"],["SKU","sku"],["Stock","quantity"],["Minimum Stock","minimum_stock"],["Unit","unit"],["Location","location"],["Average Cost","average_cost"],["Last Updated","updated_at"]]},
     production:{title:"Production Report",dateKey:"started_at",columns:[
-      ["Production Number","production_number"],["Start Date","started_at"],["Completed Date","completed_at"],["Product","product_name"],["Customer","customer_name"],["Planned Qty","quantity"],["Produced Qty","produced_quantity"],["Status","status"],["Assigned To","assigned_to"]]},
+      ["Production Number","production_number"],["Start Date","started_at"],["Completed Date","completed_at"],["Product","product_name"],["Planned Qty","quantity"],["Produced Qty","produced_quantity"],["Status","status"],["Assigned To","assigned_to"]]},
     bom:{title:"BOM Report",dateKey:null,columns:[
       ["Finished Product","product_name"],["Component","component_name"],["Quantity Per Unit","quantity_per_unit"],["Unit","unit"]]},
     warehouse:{title:"Warehouse Report",dateKey:"created_at",columns:[
       ["Date","created_at"],["Product","product_name"],["Movement","transaction_type"],["Quantity","quantity"],["Reference","reference"],["Notes","notes"]]},
     returns:{title:"Returns Report",dateKey:"created_at",columns:[
-      ["Order","order_number"],["Date","created_at"],["Customer","customer_name"],["Product","product_name"],["Returned Qty","return_quantity"],["Reason","reason"],["Status","status"],["Resolution","replacement_mode"]]}
+      ["Order","order_number"],["Date","created_at"],["Product","product_name"],["Returned Qty","return_quantity"],["Reason","reason"],["Status","status"],["Resolution","replacement_mode"]]}
   };
   async function fetchReportData(category){
     if(category==="orders")return API.orders.list();
