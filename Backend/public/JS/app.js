@@ -505,43 +505,36 @@ function productFormMarkup(product = {}) {
 
       <input type="hidden" name="location" value="${esc(product.location || "")}">
 
-      <div id="rawMaterialFields"
-           class="field full raw-material-fields"
-           style="display:none">
+      <div class="field">
+        <label>Thickness (mm)</label>
+        <input
+          type="number"
+          name="thickness"
+          min="0"
+          step="any"
+          placeholder="Enter thickness"
+          value="${product.thickness ?? ""}"
+        >
+      </div>
 
-        <div class="form-grid">
-          <div class="field">
-            <label>Thickness (mm)</label>
-            <input
-              type="number"
-              name="thickness"
-              min="0"
-              step="any"
-              placeholder="Enter thickness"
-              value="${product.thickness ?? ""}"
-            >
-          </div>
+      <div class="field">
+        <label>Size</label>
+        <input
+          type="text"
+          name="size"
+          placeholder="Enter size"
+          value="${esc(product.size || "")}"
+        >
+      </div>
 
-          <div class="field">
-            <label>Size</label>
-            <input
-              type="text"
-              name="size"
-              placeholder="Enter size"
-              value="${esc(product.size || "")}"
-            >
-          </div>
-
-          <div class="field">
-            <label>Color</label>
-            <input
-              type="text"
-              name="color"
-              placeholder="Enter color"
-              value="${esc(product.color || "")}"
-            >
-          </div>
-        </div>
+      <div class="field">
+        <label>Color</label>
+        <input
+          type="text"
+          name="color"
+          placeholder="Enter color"
+          value="${esc(product.color || "")}"
+        >
       </div>
 
       <div class="field full product-form-actions">
@@ -564,16 +557,6 @@ function addProduct() {
   const m = modal("Add Product", productFormMarkup());
   const form = m.querySelector("#productForm");
 
-  const typeSelect = form.elements.product_type;
-  const rawFields = form.querySelector("#rawMaterialFields");
-
-  function updateRawFields() {
-    rawFields.style.display =
-      typeSelect.value === "raw-material" ? "block" : "none";
-  }
-
-  typeSelect.addEventListener("change", updateRawFields);
-
   form.onsubmit = async e => {
     e.preventDefault();
 
@@ -586,15 +569,9 @@ function addProduct() {
     data.sku = data.sku || `SEA-${Date.now()}`;
     data.location = data.location || "";
 
-    data.thickness =
-      data.product_type === "raw-material" && data.thickness !== ""
-        ? Number(data.thickness)
-        : null;
-
-    if (data.product_type !== "raw-material") {
-      data.size = "";
-      data.color = "";
-    }
+    data.thickness = data.thickness !== "" ? Number(data.thickness) : null;
+    data.size = data.size || "";
+    data.color = data.color || "";
 
     if (!data.product_type) {
       toast("Please select a product type.", "error");
@@ -619,7 +596,6 @@ function addProduct() {
     }
   };
 
-  updateRawFields();
 }
 
 
@@ -636,9 +612,6 @@ function editProduct(id) {
 
   const m = modal("Edit Product", productFormMarkup(item));
   const form = m.querySelector("#productForm");
-
-  const typeSelect = form.elements.product_type;
-  const rawFields = form.querySelector("#rawMaterialFields");
 
   // Populate existing product data.
   for (const key of [
@@ -659,13 +632,6 @@ function editProduct(id) {
     }
   }
 
-  function updateRawFields() {
-    rawFields.style.display =
-      typeSelect.value === "raw-material" ? "block" : "none";
-  }
-
-  typeSelect.addEventListener("change", updateRawFields);
-
   form.onsubmit = async e => {
     e.preventDefault();
 
@@ -674,15 +640,9 @@ function editProduct(id) {
     data.quantity = Number(data.quantity || 0);
     data.minimum_stock = Number(data.minimum_stock || 0);
 
-    data.thickness =
-      data.product_type === "raw-material" && data.thickness !== ""
-        ? Number(data.thickness)
-        : null;
-
-    if (data.product_type !== "raw-material") {
-      data.size = "";
-      data.color = "";
-    }
+    data.thickness = data.thickness !== "" ? Number(data.thickness) : null;
+    data.size = data.size || "";
+    data.color = data.color || "";
 
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
@@ -702,7 +662,6 @@ function editProduct(id) {
     }
   };
 
-  updateRawFields();
 }
 
   async function adjustStock(id) {
