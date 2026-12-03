@@ -209,44 +209,23 @@ class OrderViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def perform_create(self,serializer):
         data=self.request.data
-        order_type=str(data.get("order_type", "semi-finished"))
-        if order_type.strip().lower() not in ("semi-finished", "finished", "manufactured", "readymade"):
+        order_type=str(data.get("order_type", "semi-finished")).strip().lower()
+        order_type={"manufactured":"semi-finished","readymade":"finished"}.get(order_type,order_type)
+        if order_type not in ("semi-finished", "finished"):
             raise ValidationError({"detail":"Order type must be Semi-Finished or Finished."})
-        order=serializer.save(order_number=f"ORD-{secrets.token_hex(5).upper()}", status="new-order")
-        try:
-            availability=create_order_workflow(order)
-        except ValidationError:
-            raise
-        except Exception as exc:
-            raise ValidationError({"detail":str(exc)})
+        order=serializer.save(order_number=f"ORD-{secrets.token_hex(5).upper()}",
+                              order_type=order_type,status="pending-acceptance")
         self._created_order=order
-        vendor_emails = list(order.vendor_emails or [])
-        if not vendor_emails and order.vendor_email:
-            vendor_emails = [order.vendor_email]
-        email_details = (
-            f"CC Emails: {', '.join(vendor_emails) or 'Not Provided'}; "
-            f"Customer Email: {order.customer_email or 'Not Provided'}"
-        )
-        # Persist the alert and audit snapshot as part of the same order transaction.
-        Notification.objects.create(
-            title="New order created",
-            message=(
-                f"{order.order_number} created for {order.customer_name}. "
-                f"{email_details}"
-            ),
-            kind="order",
-        )
-        record_audit(
-            self.request,
-            "order.created",
-            "Orders",
-            f"Created {order.order_number}; status={order.status}; {email_details}; notifications=queued",
-        )
-        transaction.on_commit(lambda order_id=order.pk: enqueue_order_notifications(order_id))
-        self._notification_results = {
-            "email": {"status": "queued", "detail": "Email will send in the background."},
-            "whatsapp": {"status": "queued", "detail": "WhatsApp notification will send in the background."},
-        }
+        vendor_emails=list(order.vendor_emails or [])
+        if not vendor_emails and order.vendor_email: vendor_emails=[order.vendor_email]
+        email_details=(f"CC Emails: {', '.join(vendor_emails) or 'Not Provided'}; "
+                       f"Customer Email: {order.customer_email or 'Not Provided'}")
+        Notification.objects.create(title="New order received",
+            message=f"{order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}",kind="order")
+        record_audit(self.request,"order.created","Orders",f"Created {order.order_number}; awaiting acceptance; {email_details}")
+        if order.customer_email or order.vendor_emails or order.vendor_whatsapp:
+            transaction.on_commit(lambda order_id=order.pk: enqueue_order_notifications(order_id))
+        self._notification_results={"email":{"status":"queued"},"whatsapp":{"status":"queued"}}
 
     def create(self,request,*args,**kwargs):
         # Preflight outside the atomic create transaction so a blocked order
@@ -268,24 +247,38 @@ class OrderViewSet(viewsets.ModelViewSet):
             response.data["notifications"]=self._notification_results
         if hasattr(self,"_created_order"):
             response.data["status"]=self._created_order.status
-            response.data["production_created"]=self._created_order.order_type.strip().lower() in ("semi-finished", "manufactured")
+            response.data["production_created"]=False
         return response
+
+    @action(detail=True,methods=["post"])
+    @transaction.atomic
+    def accept(self,request,pk=None):
+        order=self.get_object()
+        if order.status != "pending-acceptance":
+            return Response({"detail":"Only orders in Received Order can be accepted."},status=400)
+        try:
+            create_order_workflow(order)
+        except Exception as exc:
+            return Response({"detail":str(exc)},status=400)
+        order.refresh_from_db()
+        Notification.objects.create(title="Order accepted",message=f"{order.order_number} was accepted and moved to Orders.",kind="success")
+        record_audit(request,"order.accepted","Orders",f"Accepted {order.order_number}")
+        return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["patch"])
     @transaction.atomic
     def transition(self,request,pk=None):
         order=self.get_object()
         new_status=str(request.data.get("status", ""))
-        transitions={"new-order":{"packed"},"in-production":set(),"packed":{"dispatched"},"dispatched":{"delivered"},"delivered":set()}
-        if new_status not in {"new-order","in-production","packed","dispatched","delivered"}:
+        transitions={"in-production":{"packed"},"new-order":{"packed"},
+                     "packed":{"dispatched"},"dispatched":{"delivered"},"delivered":set()}
+        if new_status not in {"in-production","new-order","packed","dispatched","delivered"}:
             return Response({"detail":"Invalid order status."},status=400)
         if new_status != order.status and new_status not in transitions.get(order.status,set()):
-            return Response({"detail":"Invalid order status transition. Complete production before packing, and pack before dispatch."},status=400)
+            return Response({"detail":"Invalid order status transition. Follow In Production → Packed → Dispatched → Delivered."},status=400)
         if new_status=="dispatched" and order.status!="dispatched":
-            if order.order_type.strip().lower() in ("semi-finished", "manufactured"):
-                try: consume_order_stock(order.product,order.quantity,f"Dispatch {order.order_number}")
-                except Exception as exc: return Response({"detail":str(exc)},status=400)
-            WarehouseTransaction.objects.create(product=order.product,transaction_type="dispatch",quantity=order.quantity,reference=order.order_number,notes="Order dispatched")
+            WarehouseTransaction.objects.create(product=order.product,transaction_type="dispatch",
+                quantity=order.quantity,reference=order.order_number,notes="Order dispatched")
         order.status=new_status
         order.save(update_fields=["status"])
         Notification.objects.create(title="Order status updated",message=f"{order.order_number} status changed to {new_status.replace('-', ' ')}.",kind="order")
