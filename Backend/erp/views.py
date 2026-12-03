@@ -190,7 +190,7 @@ class InventoryViewSet(viewsets.ReadOnlyModelViewSet):
 class OrderViewSet(viewsets.ModelViewSet):
     queryset=Order.objects.select_related("product").order_by("-created_at"); serializer_class=OrderSerializer
     def get_permissions(self):
-        self.required_permission="orders.view" if self.action in ("list","retrieve","availability") else "orders.write"; return [RolePermission()]
+        self.required_permission="orders.received.view" if self.action == "list" else ("orders.view" if self.action in ("retrieve","availability") else "orders.write"); return [RolePermission()]
 
     @action(detail=False,methods=["get"])
     def availability(self,request):
@@ -260,9 +260,34 @@ class OrderViewSet(viewsets.ModelViewSet):
             create_order_workflow(order)
         except Exception as exc:
             return Response({"detail":str(exc)},status=400)
+        order.received_status = "accepted"
+        order.save(update_fields=["received_status"])
         order.refresh_from_db()
         Notification.objects.create(title="Order accepted",message=f"{order.order_number} was accepted and moved to Orders.",kind="success")
         record_audit(request,"order.accepted","Orders",f"Accepted {order.order_number}")
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True,methods=["post"])
+    @transaction.atomic
+    def hold(self, request, pk=None):
+        order = self.get_object()
+        if order.received_status not in ("pending", "accepted"):
+            return Response({"detail": "This order cannot be put on hold in its current state."}, status=400)
+        order.received_status = "on-hold"
+        order.save(update_fields=["received_status"])
+        Notification.objects.create(title="Order put on hold", message=f"{order.order_number} was put on hold.", kind="warning")
+        record_audit(request, "order.on_hold", "Received Orders", f"Put {order.order_number} on hold")
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True,methods=["post"])
+    @transaction.atomic
+    def release(self, request, pk=None):
+        order = self.get_object()
+        if order.received_status != "on-hold":
+            return Response({"detail": "Only an on-hold order can be released."}, status=400)
+        order.received_status = "pending" if order.status == "pending-acceptance" else "accepted"
+        order.save(update_fields=["received_status"])
+        record_audit(request, "order.hold_released", "Received Orders", f"Released {order.order_number} from hold")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["patch"])
