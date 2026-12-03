@@ -775,10 +775,11 @@ function editProduct(id) {
   function renderOrderList() {
     const statuses = [
         ["", "All Orders"],
+        ["new-order", "New Order"],
         ["in-production", "In Production"],
         ["packed", "Packed"],
         ["dispatched", "Dispatched"],
-        ["delivered", "Delivered"]
+        ["delivered", "Successful"]
     ];
     const canViewCustomer = can("orders.customer_details");
     pageEl.innerHTML = `
@@ -811,7 +812,8 @@ function editProduct(id) {
         $("#ordersRows").innerHTML = rows.length
             ? rows.map(o => {
                 const next =
-                    ["new-order", "in-production"].includes(o.status) ? "packed" :
+                    o.status === "new-order" ? "in-production" :
+                    o.status === "in-production" ? "packed" :
                     o.status === "packed" ? "dispatched" :
                     o.status === "dispatched" ? "delivered" : "";
                 const displayStatus =
@@ -846,7 +848,9 @@ function editProduct(id) {
                                         <option value="">Select action</option>
                                         <option value="${next}">
                                             ${
-                                                next === "packed"
+                                                next === "in-production"
+                                                    ? "Start In Production"
+                                                    : next === "packed"
                                                     ? "Mark Packed"
                                                     : next === "dispatched"
                                                     ? "Mark Dispatched"
@@ -902,7 +906,7 @@ function editProduct(id) {
                             status
                         );
 
-                        toast(`Order status updated to ${status.replaceAll("-", " ")}.`);
+                        toast(status === "delivered" ? "Order delivered successfully." : `Order status updated to ${status.replaceAll("-", " ")}.`);
                         loadPage("order-list");
                     } catch (e) {
                         toast(e.message, "error");
