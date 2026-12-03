@@ -75,6 +75,7 @@ class OrderSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     thickness=serializers.DecimalField(source="product.thickness",max_digits=10,decimal_places=4,read_only=True,allow_null=True)
     size=serializers.CharField(source="product.size",read_only=True)
     color=serializers.CharField(source="product.color",read_only=True)
+    received_status=serializers.CharField(read_only=True)
 
     def validate(self, attrs):
         """Normalize multiple recipients and preserve compatibility with vendor_email."""
