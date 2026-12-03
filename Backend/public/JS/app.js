@@ -926,10 +926,10 @@ function editProduct(id) {
       const isLocal = activeMode === "local";
       host.innerHTML = `
         <div class="order-mode-tabs" role="tablist" aria-label="Order mode">
-          <button type="button" class="order-mode-tab ${isLocal ? "active" : ""}" data-order-mode="local" role="tab" aria-selected="${isLocal}">Local Order</button>
-          <button type="button" class="order-mode-tab ${!isLocal ? "active" : ""}" data-order-mode="outer" role="tab" aria-selected="${!isLocal}">Outer Order</button>
+          <button type="button" class="order-mode-tab ${isLocal ? "active" : ""}" data-order-mode="local" role="tab" aria-selected="${isLocal}">Post Order</button>
+          <button type="button" class="order-mode-tab ${!isLocal ? "active" : ""}" data-order-mode="outer" role="tab" aria-selected="${!isLocal}">Email Order</button>
         </div>
-        ${lastLocalNote ? `<div class="local-order-note-highlight"><strong>Local order created successfully</strong><div><strong>Order:</strong> ${esc(lastLocalNote.order_number)}</div><div><strong>Note:</strong> ${esc(lastLocalNote.note || "No note added.")}</div></div>` : ""}
+        ${lastLocalNote ? `<div class="local-order-note-highlight"><strong>order created successfully</strong><div><strong>Order:</strong> ${esc(lastLocalNote.order_number)}</div><div><strong>Note:</strong> ${esc(lastLocalNote.note || "No note added.")}</div></div>` : ""}
         <form id="orderForm" class="form-grid">
           ${isLocal ? "" : `
             ${field("Customer", "customer_name", "text", "Customer name", true)}
@@ -955,10 +955,10 @@ function editProduct(id) {
           ${field("Quantity", "quantity", "number", "1", true)}
           <div class="field full">
             <label for="orderNotes">Notes</label>
-            <textarea id="orderNotes" name="notes" ${isLocal ? "placeholder='Add a note for this local order (optional)'" : ""}></textarea>
+            <textarea id="orderNotes" name="notes" ${isLocal ? "placeholder='Add a note to post order (optional)'" : ""}></textarea>
           </div>
           <div class="field full"><div id="availabilityPanel" class="alert warning">Select a product and quantity to check availability.</div></div>
-          <div class="field full"><button class="btn primary" id="createOrderButton" type="submit" disabled>Create ${isLocal ? "Local" : "Outer"} Order</button></div>
+          <div class="field full"><button class="btn primary" id="createOrderButton" type="submit" disabled>Create ${isLocal ? "" : ""} Order</button></div>
         </form>`;
 
       host.querySelectorAll("[data-order-mode]").forEach(button => {
@@ -1055,7 +1055,7 @@ function editProduct(id) {
         submit.textContent = "Creating Order…";
         const data = Object.fromEntries(new FormData(form));
         data.order_type = selectedOrderType();
-        data.customer_name = isLocal ? "Local Order" : String(data.customer_name || "").trim();
+        data.customer_name = isLocal ? "Post Order" : String(data.customer_name || "").trim();
         data.product = Number(data.product);
         data.quantity = Number(data.quantity);
         delete data.product_category;
@@ -1071,7 +1071,7 @@ function editProduct(id) {
         }
         try {
           const result = await API.orders.create(data);
-          toast(`${isLocal ? "Local" : "Outer"} order created successfully.`);
+          toast(`${isLocal ? "" : ""} order created successfully.`);
           if (isLocal) {
             lastLocalNote = { order_number: result.order_number || result.order?.order_number || "Created", note: data.notes || "" };
             renderForm();
@@ -1083,7 +1083,7 @@ function editProduct(id) {
           }
         } catch (error) {
           toast(error.message, "error");
-          submit.textContent = `Create ${isLocal ? "Local" : "Outer"} Order`;
+          submit.textContent = `Create ${isLocal ? "" : ""} Order`;
           await checkAvailability();
         }
       };
