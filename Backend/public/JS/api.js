@@ -163,6 +163,7 @@ const API = {
   deliveryChallans: {
     list: () => API.request("/delivery-challans/"),
     create: (order) => API.request("/delivery-challans/", { method: "POST", body: JSON.stringify({ order }) }),
+    save: (id, quantity, document_data, action = "save") => API.request(`/delivery-challans/${id}/`, { method: "PATCH", body: JSON.stringify({ action, quantity, document_data }) }),
     complete: (id) => API.request(`/delivery-challans/${id}/`, { method: "PATCH", body: JSON.stringify({ action: "complete" }) }),
   },
   warehouse: {
