@@ -13,4 +13,4 @@ urlpatterns=[
  path("admin/roles/",admin_roles),path("admin/roles/<int:pk>/",admin_role_detail),path("admin/permissions/",admin_permissions),
  path("admin/audit/",admin_audit),path("admin/stock/",admin_stock),path("admin/reimport/",admin_reimport),
  path("auth/login/",login),path("auth/refresh/",refresh),path("auth/logout/",logout),path("auth/me/",me),path("auth/change-password/",change_password),
- path("health/",health),path("dashboard/",dashboard),path("notifications/",notifications),path("branding/",branding),path("inventory/batches/",batches),path("inventory/fifo/consume/",fifo_consume),path("warehouse/",warehouse),path("returns/",returns),path("returns/<int:pk>/",returns),path("reports/",reports),path("",include(r.urls))]
+ path("health/",health),path("dashboard/",dashboard),path("notifications/",notifications),path("branding/",branding),path("inventory/batches/",batches),path("inventory/fifo/consume/",fifo_consume),path("warehouse/",warehouse),path("delivery-challans/",delivery_challans),path("delivery-challans/<int:pk>/",delivery_challans),path("returns/",returns),path("returns/<int:pk>/",returns),path("reports/",reports),path("",include(r.urls))]
