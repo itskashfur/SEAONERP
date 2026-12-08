@@ -172,6 +172,20 @@ class WarehouseTransaction(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+
+
+class DeliveryChallan(models.Model):
+    """Auditable delivery document linked one-to-one to an accepted order."""
+    STATUS_CHOICES = [("issued", "Issued"), ("completed", "Completed")]
+    order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="delivery_challan")
+    challan_number = models.CharField(max_length=40, unique=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="issued", db_index=True)
+    issued_at = models.DateTimeField(auto_now_add=True)
+    printed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+
+
 class ReturnRecord(models.Model):
     """Returned-product workflow requested by the ERP requirements."""
     STATUS = [
