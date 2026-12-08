@@ -248,7 +248,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       if(page==="inventory"){state.inventory=await API.inventory.list();state.products=await API.products.list();return renderInventory();}
       if(page==="orders"){state.products=await API.products.list();return renderOrders();}
       if(page==="order-list"){state.orders=await API.orders.list();return renderOrderList();}
-      if(page==="delivery-challan"){state.orders=await API.orders.list();return renderDeliveryChallan();}
+      if(page==="delivery-challan"){state.deliveryChallans=await API.deliveryChallans.list();state.orders=await API.orders.list();return renderDeliveryChallan();}
       if(page==="production"){state.orders=await API.orders.list();return renderReceivedOrders();}
       if(page==="bom"){state.bom=await API.bom.list();state.products=await API.products.list();return renderBOM();}
       if(page==="warehouse"){state.warehouse=await API.warehouse.list();state.products=await API.products.list();return renderWarehouse();}
@@ -816,8 +816,7 @@ function editProduct(id) {
                 const next =
                     o.status === "new-order" ? "in-production" :
                     o.status === "in-production" ? "packed" :
-                    o.status === "packed" ? "dispatched" :
-                    o.status === "dispatched" ? "delivered" : "";
+                    o.status === "packed" ? "dispatched" : "";
                 const displayStatus =
                     ["new-order", "in-production"].includes(o.status) ? "In Production" :
                     o.status.replaceAll("-", " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -842,7 +841,9 @@ function editProduct(id) {
                         <td>${date(o.created_at)}</td>
                         <td>
                             ${
-                                next
+                                o.status === "dispatched"
+                                    ? `<button class="btn small primary" data-open-challan>Delivery Challan</button>`
+                                    : next
                                     ? `<select class="form-control order-action-select"
                                         data-transition="${o.id}"
                                         aria-label="Order action">
@@ -1189,22 +1190,50 @@ function editProduct(id) {
   }
 
   function renderDeliveryChallan(){
-    const rows = state.orders.filter(order => ["dispatched", "delivered"].includes(order.status));
-    pageEl.innerHTML = `<section class="card"><div class="section-head"><div><h2>Delivery Challan</h2><p class="muted">Print a challan for dispatched orders, then mark delivery as done.</p></div></div>
-      <div class="search-toolbar"><input id="challanSearch" type="search" placeholder="Search order number or product..."></div>
-      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Status</th><th>Actions</th></tr></thead><tbody id="challanRows"></tbody></table></div></section>`;
-    const draw=()=>{
-      const q=$("#challanSearch").value.trim().toLowerCase();
-      const filtered=rows.filter(o=>!q||`${o.order_number} ${o.product_name}`.toLowerCase().includes(q));
-      $("#challanRows").innerHTML=filtered.length?filtered.map(o=>`<tr><td>${date(o.created_at)}</td><td>${esc(o.order_number)}</td><td>${esc(o.product_name)}</td><td>${num(o.quantity,4)} ${esc(o.unit||"")}</td><td>${badge(o.status==="delivered"?"Successful":"Dispatched")}</td><td class="challan-actions"><button class="btn small" data-print-challan="${o.id}">Print</button> ${o.status==="dispatched"?`<button class="btn small primary" data-done-challan="${o.id}">Done</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="6">${empty("No dispatched orders are waiting for a delivery challan.")}</td></tr>`;
-      $("#challanRows").querySelectorAll("[data-print-challan]").forEach(btn=>btn.onclick=()=>{
-        const o=rows.find(x=>String(x.id)===btn.dataset.printChallan); if(!o)return;
-        const w=window.open("","_blank","width=900,height=700"); if(!w){toast("Please allow pop-ups to print the challan.","warning");return;}
-        w.document.write(`<!doctype html><html><head><title>Delivery Challan - ${esc(o.order_number)}</title><style>body{font:14px Arial;padding:36px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse;margin-top:30px}th,td{border:1px solid #444;padding:12px;text-align:left}.meta{margin-top:24px}.sign{display:flex;justify-content:space-between;margin-top:90px}</style></head><body><h1>DELIVERY CHALLAN</h1><div class="meta"><b>Order No:</b> ${esc(o.order_number)}<br><b>Date:</b> ${date(o.created_at)}</div><table><thead><tr><th>Product</th><th>Quantity</th><th>Unit</th></tr></thead><tbody><tr><td>${esc(o.product_name)}</td><td>${num(o.quantity,4)}</td><td>${esc(o.unit||"-")}</td></tr></tbody></table><div class="sign"><span>Prepared By: __________________</span><span>Received By: __________________</span></div><script>window.onload=()=>window.print()<\/script></body></html>`); w.document.close();
+    const challans = state.deliveryChallans || [];
+    const dispatchedOrders = (state.orders || []).filter(order => order.status === "dispatched");
+    pageEl.innerHTML = `<section class="card">
+      <div class="section-head"><div><h2>Delivery Challan</h2><p class="muted">Issue, print and complete delivery documents for dispatched orders.</p></div>
+      <button class="btn primary" id="issueChallan" ${dispatchedOrders.length ? "" : "disabled"}>+ Issue Challan</button></div>
+      <div class="search-toolbar"><input id="challanSearch" type="search" placeholder="Search challan, order number or product..."></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Challan No.</th><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Status</th><th>Actions</th></tr></thead><tbody id="challanRows"></tbody></table></div>
+      ${dispatchedOrders.length ? `<p class="muted small" style="margin-top:12px">${dispatchedOrders.length} dispatched order(s) are eligible for a challan.</p>` : ""}
+    </section>`;
+    const draw = () => {
+      const q = $("#challanSearch").value.trim().toLowerCase();
+      const filtered = challans.filter(c => `${c.challan_number} ${c.order_number} ${c.product_name}`.toLowerCase().includes(q));
+      $("#challanRows").innerHTML = filtered.length ? filtered.map(c => `<tr>
+        <td><strong>${esc(c.challan_number)}</strong></td><td>${date(c.issued_at)}</td>
+        <td>${esc(c.order_number)}</td><td>${esc(c.product_name)}</td>
+        <td>${num(c.quantity,4)} ${esc(c.unit||"")}</td><td>${badge(c.status === "completed" ? "Successful" : "Issued")}</td>
+        <td class="actions"><button class="btn small" data-print-challan="${c.id}">Print</button>
+        ${c.status === "issued" ? `<button class="btn small primary" data-complete-challan="${c.id}">Done</button>` : "—"}</td>
+      </tr>`).join("") : `<tr><td colspan="7">${empty("No delivery challans issued yet. Issue one for a dispatched order.")}</td></tr>`;
+      $("#challanRows").querySelectorAll("[data-print-challan]").forEach(btn => btn.onclick = async () => {
+        const c = challans.find(x => String(x.id) === btn.dataset.printChallan); if (!c) return;
+        const w = window.open("", "_blank", "width=900,height=700");
+        if (!w) { toast("Please allow pop-ups to print the challan.", "warning"); return; }
+        w.document.write(`<!doctype html><html><head><title>${esc(c.challan_number)}</title><style>body{font:14px Arial;padding:36px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse;margin-top:30px}th,td{border:1px solid #444;padding:12px;text-align:left}.sign{display:flex;justify-content:space-between;margin-top:90px}</style></head><body><h1>DELIVERY CHALLAN</h1><p><b>Challan No:</b> ${esc(c.challan_number)}<br><b>Date:</b> ${date(c.issued_at)}<br><b>Order No:</b> ${esc(c.order_number)}</p><table><thead><tr><th>Product</th><th>Quantity</th><th>Unit</th></tr></thead><tbody><tr><td>${esc(c.product_name)}</td><td>${num(c.quantity,4)}</td><td>${esc(c.unit||"-")}</td></tr></tbody></table><div class="sign"><span>Prepared By: __________________</span><span>Received By: __________________</span></div><script>window.onload=()=>window.print()<\/script></body></html>`);
+        w.document.close();
       });
-      $("#challanRows").querySelectorAll("[data-done-challan]").forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{await API.orders.transition(btn.dataset.doneChallan,"delivered");toast("Delivery completed successfully.");await loadPage("delivery-challan");}catch(e){toast(e.message,"error");btn.disabled=false;}});
+      $("#challanRows").querySelectorAll("[data-complete-challan]").forEach(btn => btn.onclick = async () => {
+        if (!confirm("Confirm that this order has been delivered?")) return;
+        btn.disabled = true;
+        try { await API.deliveryChallans.complete(btn.dataset.completeChallan); toast("Delivery completed successfully."); await loadPage("delivery-challan"); }
+        catch (e) { toast(e.message, "error"); btn.disabled = false; }
+      });
     };
-    $("#challanSearch").oninput=draw; draw();
+    $("#challanSearch").oninput = draw; draw();
+    $("#issueChallan").onclick = async () => {
+      if (!dispatchedOrders.length) return;
+      const options = dispatchedOrders.map(o => `<option value="${o.id}">${esc(o.order_number)} — ${esc(o.product_name)}</option>`).join("");
+      const m = modal("Issue Delivery Challan", `<form id="issueChallanForm" class="form-grid"><div class="field full"><label>Dispatched order</label><select name="order" required>${options}</select></div><div class="field full"><button class="btn primary" type="submit">Issue Challan</button></div></form>`);
+      m.querySelector("#issueChallanForm").onsubmit = async e => {
+        e.preventDefault(); const orderId = Number(new FormData(e.target).get("order"));
+        try { await API.deliveryChallans.create(orderId); m.remove(); toast("Delivery challan issued."); await loadPage("delivery-challan"); }
+        catch (error) { toast(error.message, "error"); }
+      };
+    };
   }
 
   function renderProduction(){
@@ -1794,7 +1823,6 @@ function orderTable(rows = []) {
                 <thead>
                     <tr>
                         <th>Order</th>
-                        <th>Customer</th>
                         <th>Product</th>
                         <th>Qty</th>
                         <th>Status</th>
@@ -1804,7 +1832,6 @@ function orderTable(rows = []) {
                     ${rows.map(o => `
                         <tr>
                             <td>${esc(o.order_number)}</td>
-                            <td>${esc(o.customer_name)}</td>
                             <td>${esc(o.product__name || o.product_name)}</td>
                             <td>${num(o.quantity)}</td>
                             <td>${badge(o.status)}</td>
