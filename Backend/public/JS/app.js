@@ -40,11 +40,12 @@ document.addEventListener("DOMContentLoaded", async()=>{
     dashboard:["Dashboard","A simple view of today's operations."],
     inventory:["Inventory","Current stock, minimum levels and stock movements."],
     orders:["Orders","Create Semi-Finished and Finished orders."],
-    "order-list":["Order","View and manage created orders."],
+    "order-list":["Live Order","View and manage accepted orders."],
+    "delivery-challan":["Delivery Challan","Print and complete delivery challans for dispatched orders."],
     production:["Production","Production queue, output and completion."],
     bom:["BOM / Materials","Map raw and semi-finished materials to products."],
     warehouse:["Warehouse","Inward, putaway, pick, pack and dispatch movements."],
-    returns:["Returns","Track returned products from request to redelivery."],
+    returns:["Return","Track returned products from request to redelivery."],
     fifo:["FIFO Batches","Use the oldest stock batch first."],
     reports:["Reports","Simple management, stock and workflow summaries."],
     notifications:["Alerts","Low stock, dead stock and near-expiry alerts."]
@@ -80,7 +81,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const can=(code)=>perms.includes("*")||perms.includes(code);
   const menuPermission={
     dashboard:"dashboard.view",notifications:"notifications.view",
-    inventory:"inventory.view",orders:"orders.create","order-list":"orders.view",production:"orders.approve",
+    inventory:"inventory.view",orders:"orders.create","order-list":"orders.view",production:"orders.approve","delivery-challan":"orders.view",
     bom:"bom.read",warehouse:"warehouse.receive",returns:"returns.view",fifo:"inventory.fifo",reports:"reports.view"
   };
   // Remove the dashboard navigation entirely for users without dashboard.view.
@@ -212,7 +213,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   async function loadPage(page){
     const pagePermission = {
       dashboard:"dashboard.view", inventory:"inventory.view",
-      orders:"orders.create", "order-list":"orders.view",
+      orders:"orders.create", "order-list":"orders.view", "delivery-challan":"orders.view",
       production:"orders.approve", bom:"bom.read", warehouse:"warehouse.receive",
       returns:"returns.view", fifo:"inventory.fifo", reports:"reports.view",
       notifications:"notifications.view"
@@ -247,6 +248,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       if(page==="inventory"){state.inventory=await API.inventory.list();state.products=await API.products.list();return renderInventory();}
       if(page==="orders"){state.products=await API.products.list();return renderOrders();}
       if(page==="order-list"){state.orders=await API.orders.list();return renderOrderList();}
+      if(page==="delivery-challan"){state.orders=await API.orders.list();return renderDeliveryChallan();}
       if(page==="production"){state.orders=await API.orders.list();return renderReceivedOrders();}
       if(page==="bom"){state.bom=await API.bom.list();state.products=await API.products.list();return renderBOM();}
       if(page==="warehouse"){state.warehouse=await API.warehouse.list();state.products=await API.products.list();return renderWarehouse();}
@@ -291,10 +293,10 @@ document.addEventListener("DOMContentLoaded", async()=>{
 
     <!-- Heading -->
     <div class="inventory-title">
-      <h2>Inventory Management</h2>
+      <div class="section-head"><div><h2>Inventory Management</h2>
       <p class="muted">
         Create, edit, receive, adjust and remove products while keeping live stock connected to orders.
-      </p>
+      </p></div><button class="btn" id="openBomSection" type="button">Open BOM / Materials</button></div>
     </div>
 
     <!-- Summary Cards -->
@@ -386,6 +388,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
     $("#invSearch").oninput=draw;$("#invFilter").onchange=draw;draw();updateInventorySummary();
     pageEl.querySelector('[data-action="add-product"]').onclick=addProduct;
     pageEl.querySelector('[data-action="receive"]').onclick=receiveStock;
+    $("#openBomSection")?.addEventListener("click",()=>loadPage("bom"));
     updateInventorySummary()
   }
 
@@ -783,7 +786,7 @@ function editProduct(id) {
     ];
     pageEl.innerHTML = `
       <section class="card order-list-section">
-        <div class="section-head"><h2>Orders</h2></div>
+        <div class="section-head"><h2>Live Order</h2></div>
         <div class="filters">
             <input id="orderSearch" placeholder="Search order or product">
             <select id="orderStatus">
@@ -1183,6 +1186,25 @@ function editProduct(id) {
       try { await API.orders.accept(btn.dataset.acceptOrder); toast("Order accepted and moved to Orders."); await loadPage("production"); }
       catch (error) { toast(error.message, "error"); btn.disabled = false; btn.textContent = "Accept"; }
     });
+  }
+
+  function renderDeliveryChallan(){
+    const rows = state.orders.filter(order => ["dispatched", "delivered"].includes(order.status));
+    pageEl.innerHTML = `<section class="card"><div class="section-head"><div><h2>Delivery Challan</h2><p class="muted">Print a challan for dispatched orders, then mark delivery as done.</p></div></div>
+      <div class="search-toolbar"><input id="challanSearch" type="search" placeholder="Search order number or product..."></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Status</th><th>Actions</th></tr></thead><tbody id="challanRows"></tbody></table></div></section>`;
+    const draw=()=>{
+      const q=$("#challanSearch").value.trim().toLowerCase();
+      const filtered=rows.filter(o=>!q||`${o.order_number} ${o.product_name}`.toLowerCase().includes(q));
+      $("#challanRows").innerHTML=filtered.length?filtered.map(o=>`<tr><td>${date(o.created_at)}</td><td>${esc(o.order_number)}</td><td>${esc(o.product_name)}</td><td>${num(o.quantity,4)} ${esc(o.unit||"")}</td><td>${badge(o.status==="delivered"?"Successful":"Dispatched")}</td><td class="challan-actions"><button class="btn small" data-print-challan="${o.id}">Print</button> ${o.status==="dispatched"?`<button class="btn small primary" data-done-challan="${o.id}">Done</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="6">${empty("No dispatched orders are waiting for a delivery challan.")}</td></tr>`;
+      $("#challanRows").querySelectorAll("[data-print-challan]").forEach(btn=>btn.onclick=()=>{
+        const o=rows.find(x=>String(x.id)===btn.dataset.printChallan); if(!o)return;
+        const w=window.open("","_blank","width=900,height=700"); if(!w){toast("Please allow pop-ups to print the challan.","warning");return;}
+        w.document.write(`<!doctype html><html><head><title>Delivery Challan - ${esc(o.order_number)}</title><style>body{font:14px Arial;padding:36px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse;margin-top:30px}th,td{border:1px solid #444;padding:12px;text-align:left}.meta{margin-top:24px}.sign{display:flex;justify-content:space-between;margin-top:90px}</style></head><body><h1>DELIVERY CHALLAN</h1><div class="meta"><b>Order No:</b> ${esc(o.order_number)}<br><b>Date:</b> ${date(o.created_at)}</div><table><thead><tr><th>Product</th><th>Quantity</th><th>Unit</th></tr></thead><tbody><tr><td>${esc(o.product_name)}</td><td>${num(o.quantity,4)}</td><td>${esc(o.unit||"-")}</td></tr></tbody></table><div class="sign"><span>Prepared By: __________________</span><span>Received By: __________________</span></div><script>window.onload=()=>window.print()<\/script></body></html>`); w.document.close();
+      });
+      $("#challanRows").querySelectorAll("[data-done-challan]").forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{await API.orders.transition(btn.dataset.doneChallan,"delivered");toast("Delivery completed successfully.");await loadPage("delivery-challan");}catch(e){toast(e.message,"error");btn.disabled=false;}});
+    };
+    $("#challanSearch").oninput=draw; draw();
   }
 
   function renderProduction(){
