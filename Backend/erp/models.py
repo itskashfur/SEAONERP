@@ -180,6 +180,8 @@ class DeliveryChallan(models.Model):
     order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="delivery_challan")
     challan_number = models.CharField(max_length=40, unique=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="issued", db_index=True)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    document_data = models.JSONField(default=dict, blank=True)
     issued_at = models.DateTimeField(auto_now_add=True)
     printed_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
