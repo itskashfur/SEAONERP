@@ -160,6 +160,11 @@ const API = {
     remove: (id) => API.request(`/bom/${id}/`, { method: "DELETE" }),
   },
 
+  deliveryChallans: {
+    list: () => API.request("/delivery-challans/"),
+    create: (order) => API.request("/delivery-challans/", { method: "POST", body: JSON.stringify({ order }) }),
+    complete: (id) => API.request(`/delivery-challans/${id}/`, { method: "PATCH", body: JSON.stringify({ action: "complete" }) }),
+  },
   warehouse: {
     list: () => API.request("/warehouse/"),
     create: (data) =>
