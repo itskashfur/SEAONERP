@@ -3033,3 +3033,28 @@ body:has(#adminNav) .sidebar-bottom {
 }
 .order-detail-highlight strong { flex-basis: 100%; }
 [data-accept-order] { white-space: nowrap; }
+
+
+/* Create Order form layout matching the supplied SEAON reference screens. */
+.order-create-form { display:flex; flex-direction:column; gap:14px; }
+.order-form-top-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; }
+.order-create-form .field { min-width:0; }
+.order-create-form .field label { display:block; margin-bottom:7px; }
+.order-create-form input:not([type="checkbox"]), .order-create-form select, .order-create-form textarea {
+  width:100%; min-height:40px; box-sizing:border-box;
+}
+.order-create-form textarea { min-height:82px; resize:vertical; }
+.product-multiselect { width:100%; min-height:40px; border:1px solid var(--border,#d7deea); border-radius:8px; background:#fff; padding:7px 10px; box-sizing:border-box; }
+.product-checkbox-list { max-height:120px; overflow:auto; display:flex; flex-direction:column; gap:4px; }
+.product-checkbox-option { display:flex !important; align-items:center; gap:8px; margin:0 !important; font-weight:400 !important; cursor:pointer; }
+.product-checkbox-option input { width:15px !important; height:15px; min-height:0 !important; margin:0; accent-color:var(--primary,#2563eb); }
+.selected-product-details { display:flex; flex-direction:column; gap:12px; }
+.order-empty-products { padding:13px; border:1px dashed var(--border,#d7deea); border-radius:8px; }
+.selected-order-product { border:1px solid var(--border,#d7deea); border-radius:9px; padding:13px; background:#fbfcff; }
+.selected-order-product-title { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
+.selected-order-product-title span { color:var(--muted,#64748b); font-size:12px; }
+.order-product-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 14px; }
+.selected-order-product small { display:block; margin-top:9px; }
+.order-create-submit { width:100%; min-height:42px; }
+@media(max-width:700px) { .order-form-top-grid { grid-template-columns:1fr; gap:12px; } .order-product-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:420px) { .order-product-fields { grid-template-columns:1fr; } }
