@@ -46,9 +46,10 @@ class Order(models.Model):
     vendor_whatsapp=models.CharField(max_length=30,blank=True,help_text="Vendor WhatsApp number in international format, e.g. +919876543210")
     product=models.ForeignKey(Product,on_delete=models.PROTECT,related_name="orders")
     quantity=models.DecimalField(max_digits=14,decimal_places=4)
-    priority=models.CharField(max_length=10,choices=[("high","High"),("normal","Normal"),("low","Low")],default="normal",db_index=True)
+    priority=models.CharField(max_length=10,default="normal",choices=[("high","High"),("normal","Normal"),("low","Low")],db_index=True)
     status=models.CharField(max_length=20,default="pending")
     received_status=models.CharField(max_length=20,default="pending",db_index=True)
+    rejection_reason=models.TextField(blank=True)
     notes=models.TextField(blank=True)
     created_at=models.DateTimeField(auto_now_add=True)
 
