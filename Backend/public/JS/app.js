@@ -795,7 +795,7 @@ function editProduct(id) {
         </div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Status</th><th>Priority</th><th>Created</th><th>Actions</th></tr></thead>
                 <tbody id="ordersRows"></tbody>
             </table>
         </div>
@@ -806,10 +806,8 @@ function editProduct(id) {
 
         const rows = state.orders.filter(o => o.status !== "pending-acceptance" &&
             (!status || o.status === status) &&
-            (!q || `${o.order_number} ${o.product_name}`
-                .toLowerCase()
-                .includes(q))
-        );
+            (!q || `${o.order_number} ${o.product_name}`.toLowerCase().includes(q))
+        ).sort((a,b) => ({high:0,normal:1,low:2}[String(a.priority || "normal").toLowerCase()] - {high:0,normal:1,low:2}[String(b.priority || "normal").toLowerCase()]));
 
         $("#ordersRows").innerHTML = rows.length
             ? rows.map(o => {
@@ -838,6 +836,7 @@ function editProduct(id) {
                         <td>${esc(o.product_name)}</td>
                         <td>${num(o.quantity, 4)} ${esc(o.unit || "")}</td>
                         <td>${badge(displayStatus)}</td>
+                        <td>${badge(String(o.priority || "normal").toUpperCase())}</td>
                         <td>${date(o.created_at)}</td>
                         <td>
                             ${
@@ -863,7 +862,7 @@ function editProduct(id) {
                         </td>
                     </tr>
                     <tr class="order-product-details hidden" id="order-details-${o.id}">
-                      <td colspan="7">
+                      <td colspan="8">
                         <div class="inline-product-details">
                           <strong>Order ${esc(o.order_number)} — Full Details</strong>
                           <span>Notes: ${esc(o.notes || "—")}</span>
@@ -879,7 +878,7 @@ function editProduct(id) {
                     </tr>
                 `;
             }).join("")
-            : `<tr><td colspan="7">${empty()}</td></tr>`;
+            : `<tr><td colspan="8">${empty()}</td></tr>`;
 
         $("#ordersRows").querySelectorAll("[data-order-details]").forEach(button => {
           button.onclick = () => {
@@ -924,179 +923,90 @@ function editProduct(id) {
 
   function renderOrderForm() {
     const host = $("#orderFormHost");
-    const formProducts = (state.products || []).filter(p => p.is_active !== false);
+    const products = (state.products || []).filter(p => p.is_active !== false).sort((a,b) => a.name.localeCompare(b.name));
     let activeMode = "local";
-    let lastLocalNote = "";
+    let selected = new Set();
+    let lastCreated = "";
 
-    function typeLabel(type) {
-      return type === "finished" ? "Finished" : "Semi-Finished";
+    const option = value => `<option value="${esc(value || "")}">${esc(value || "Not specified")}</option>`;
+    function productCard(p) {
+      return `<section class="card order-line-card" data-order-line="${p.id}" style="margin-top:12px;padding:14px">
+        <div class="section-head"><strong>${esc(p.name)}</strong><span class="muted">${esc(p.sku || "")}</span></div>
+        <div class="form-grid">
+          <div class="field"><label>Quantity</label><input type="number" min="0.0001" step="any" name="quantity_${p.id}" value="1" required></div>
+          <div class="field"><label>Unit</label><select name="unit_${p.id}" disabled>${option(p.unit)}</select></div>
+          <div class="field"><label>Color</label><select name="color_${p.id}" disabled>${option(p.color)}</select></div>
+          <div class="field"><label>Size</label><select name="size_${p.id}" disabled>${option(p.size)}</select></div>
+          <div class="field"><label>Priority</label><select name="priority_${p.id}"><option value="high">High</option><option value="normal" selected>Normal</option><option value="low">Low</option></select></div>
+          <div class="field"><label>Liner</label><select name="liner_${p.id}" disabled>${option(p.liner_type)}</select></div>
+        </div>
+      </section>`;
     }
-
-    function renderForm() {
-      const isLocal = activeMode === "local";
+    function render() {
+      const emailMode = activeMode === "outer";
       host.innerHTML = `
         <div class="order-mode-tabs" role="tablist" aria-label="Order mode">
-          <button type="button" class="order-mode-tab ${isLocal ? "active" : ""}" data-order-mode="local" role="tab" aria-selected="${isLocal}">Post Order</button>
-          <button type="button" class="order-mode-tab ${!isLocal ? "active" : ""}" data-order-mode="outer" role="tab" aria-selected="${!isLocal}">Email Order</button>
+          <button type="button" class="order-mode-tab ${!emailMode ? "active" : ""}" data-order-mode="local">Post Order</button>
+          <button type="button" class="order-mode-tab ${emailMode ? "active" : ""}" data-order-mode="outer">Email Order</button>
         </div>
-        ${lastLocalNote ? `<div class="local-order-note-highlight"><strong>order created successfully</strong><div><strong>Order:</strong> ${esc(lastLocalNote.order_number)}</div><div><strong>Note:</strong> ${esc(lastLocalNote.note || "No note added.")}</div></div>` : ""}
-        <form id="orderForm" class="form-grid">
-          ${field("Customer Name", "customer_name", "text", "Customer name", true)}
-          ${isLocal ? "" : `
-            ${field("Customer email", "customer_email", "email", "")}
-            <div class="field full">
-              <label for="vendor_emails">CC emails <span class="muted">(optional, multiple allowed)</span></label>
-              <textarea id="vendor_emails" name="vendor_emails" rows="3" placeholder="accounts@example.com, manager@example.com"></textarea>
-              <small class="muted">Separate addresses with commas, semicolons or new lines.</small>
+        ${lastCreated ? `<div class="alert success">${esc(lastCreated)}</div>` : ""}
+        <form id="orderForm">
+          <div class="form-grid">
+            <div class="field"><label>Customer Name</label><input name="customer_name" required placeholder="Customer name"></div>
+            ${emailMode ? `<div class="field"><label>Customer Email</label><input type="email" name="customer_email" placeholder="customer@example.com"></div>
+              <div class="field full"><label>CC Emails</label><textarea name="vendor_emails" rows="3" placeholder="accounts@example.com, manager@example.com"></textarea><small class="muted">Separate multiple addresses with commas, semicolons or new lines.</small></div>
+              <div class="field"><label>Vendor WhatsApp</label><input name="vendor_whatsapp" type="tel" placeholder="+919876543210"></div>` : ""}
+            <div class="field full"><label>Product Name <span class="muted">(select one or more products)</span></label>
+              <div class="order-product-picker" style="border:1px solid var(--gray-200);border-radius:8px;padding:10px;max-height:220px;overflow:auto">
+                ${products.length ? products.map(p => `<label style="display:flex;gap:10px;align-items:center;padding:7px 4px"><input type="checkbox" data-product-pick="${p.id}" ${selected.has(String(p.id)) ? "checked" : ""}> <span>${esc(p.name)} <small class="muted">${esc(p.sku || "")}</small></span></label>`).join("") : `<span class="muted">No active Inventory/BOM products found.</span>`}
+              </div>
             </div>
-            ${field("Vendor WhatsApp", "vendor_whatsapp", "tel", "+919876543210")}
-          `}
-          <div class="field">
-            <label for="orderProductType">Product Type</label>
-            <select id="orderProductType" name="product_category" required>
-              <option value="finished">Finished</option>
-              <option value="semi-finished">Semi-Finished</option>
-            </select>
           </div>
-          <div class="field">
-            <label for="orderProduct">Product</label>
-            <select id="orderProduct" name="product" required><option value="">Select product</option></select>
-          </div>
-          ${field("Quantity", "quantity", "number", "1", true)}
-          <div class="field full">
-            <label for="orderNotes">Notes</label>
-            <textarea id="orderNotes" name="notes" ${isLocal ? "placeholder='Add a note to post order (optional)'" : ""}></textarea>
-          </div>
-          <div class="field full"><div id="availabilityPanel" class="alert warning">Select a product and quantity to check availability.</div></div>
-          <div class="field full"><button class="btn primary" id="createOrderButton" type="submit" disabled>Create ${isLocal ? "" : ""} Order</button></div>
+          <div id="orderLineItems">${products.filter(p => selected.has(String(p.id))).map(productCard).join("")}</div>
+          <div class="field" style="margin-top:14px"><label>Notes</label><textarea name="notes" rows="3" placeholder="Add order notes"></textarea></div>
+          <div class="field" style="margin-top:14px"><button class="btn primary" type="submit" id="createOrderButton" ${selected.size ? "" : "disabled"}>Create Order</button></div>
         </form>`;
 
-      host.querySelectorAll("[data-order-mode]").forEach(button => {
-        button.onclick = () => {
-          if (button.dataset.orderMode === activeMode) return;
-          activeMode = button.dataset.orderMode;
-          renderForm();
-        };
+      host.querySelectorAll("[data-order-mode]").forEach(btn => btn.onclick = () => { activeMode = btn.dataset.orderMode; render(); });
+      host.querySelectorAll("[data-product-pick]").forEach(box => box.onchange = () => {
+        const id = String(box.dataset.productPick);
+        if (box.checked) selected.add(id); else selected.delete(id);
+        const product = products.find(p => String(p.id) === id);
+        const area = host.querySelector("#orderLineItems");
+        if (box.checked) area.insertAdjacentHTML("beforeend", productCard(product));
+        else area.querySelector(`[data-order-line="${id}"]`)?.remove();
+        host.querySelector("#createOrderButton").disabled = selected.size === 0;
       });
-      bindOrderForm(isLocal);
-    }
 
-
-    function bindOrderForm(isLocal) {
-      const form = host.querySelector("#orderForm");
-      const category = form.elements.product_category;
-      const product = form.elements.product;
-      const quantity = form.elements.quantity;
-      const panel = host.querySelector("#availabilityPanel");
-      const submit = host.querySelector("#createOrderButton");
-      let timer = null;
-      let requestSequence = 0;
-
-      function selectedOrderType() {
-        return category.value === "finished" ? "finished" : "semi-finished";
-      }
-
-      function refreshProducts() {
-        const selectedCategory = category.value;
-        const matching = formProducts.filter(p => {
-          const type = String(p.product_type || "").toLowerCase().replaceAll("_", "-");
-          return selectedCategory === "finished"
-            ? type === "finished"
-            : ["component", "semi-finished"].includes(type);
+      host.querySelector("#orderForm").onsubmit = async e => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const fd = new FormData(form);
+        const customer = String(fd.get("customer_name") || "").trim();
+        const lineItems = [...selected].map(id => {
+          const p = products.find(item => String(item.id) === id);
+          return { product:p, quantity:Number(fd.get(`quantity_${id}`)), unit:p.unit, color:p.color || "", size:p.size || "", priority:fd.get(`priority_${id}`) || "normal", liner_type:p.liner_type || "" };
         });
-        product.innerHTML = matching.length
-          ? `<option value="">Select product</option>${matching.map(p => `<option value="${p.id}">${esc(p.name)} (${esc(p.sku)})</option>`).join("")}`
-          : `<option value="">No ${selectedCategory} products available</option>`;
-        submit.disabled = true;
-        panel.className = "alert warning";
-        panel.textContent = matching.length ? "Select a product and quantity to check availability." : "No active products found for this product type.";
-      }
-
-      async function checkAvailability() {
-        const seq = ++requestSequence;
-        submit.disabled = true;
-        const qty = Number(quantity.value);
-        if (!product.value || !Number.isFinite(qty) || qty <= 0) {
-          panel.className = "alert warning";
-          panel.textContent = "Select a product and enter a quantity greater than zero.";
-          return;
-        }
-        panel.className = "alert warning";
-        panel.textContent = "Checking live inventory and BOM materials…";
+        if (!customer || !lineItems.length || lineItems.some(x => !Number.isFinite(x.quantity) || x.quantity <= 0)) { toast("Enter customer name and a valid quantity for every selected product.", "error"); return; }
+        const submit = form.querySelector("#createOrderButton"); submit.disabled = true; submit.textContent = "Creating Orders…";
+        const shared = { customer_name:customer, customer_email:emailMode ? String(fd.get("customer_email") || "").trim() : "", vendor_emails:emailMode ? String(fd.get("vendor_emails") || "").split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean) : [], vendor_whatsapp:emailMode ? String(fd.get("vendor_whatsapp") || "").trim() : "", notes:String(fd.get("notes") || "") };
+        shared.vendor_email = shared.vendor_emails[0] || "";
+        const created = [];
         try {
-          const orderType = selectedOrderType();
-          const result = await API.orders.availability(product.value, qty, orderType);
-          if (seq !== requestSequence) return;
-          const materials = (result.materials || []).map(item => `
-            <div><strong>${esc(item.name)}</strong>: required ${num(item.required)} ${esc(item.unit)} · available ${num(item.available)} ${esc(item.unit)} — ${item.sufficient ? "Sufficient" : "INSUFFICIENT"}</div>`).join("");
-          panel.className = result.available ? "alert success" : "alert danger";
-          panel.innerHTML = `
-            <strong>${esc(result.message || "Availability checked.")}</strong>
-            ${orderType === "finished"
-              ? `<div>Finished stock: ${num(result.finished_stock)} ${esc(result.unit || "")} · Requested: ${num(result.required)} ${esc(result.unit || "")}</div>`
-              : `<div>Semi-Finished order: BOM materials will be reserved when the order is accepted.</div>`}
-            ${materials}`;
-          submit.disabled = !result.available;
-        } catch (error) {
-          if (seq !== requestSequence) return;
-          panel.className = "alert danger";
-          panel.textContent = error.message;
-          submit.disabled = true;
-        }
-      }
-
-      function scheduleAvailability() {
-        clearTimeout(timer);
-        submit.disabled = true;
-        timer = setTimeout(checkAvailability, 250);
-      }
-
-      category.addEventListener("change", () => { refreshProducts(); scheduleAvailability(); });
-      [product, quantity].forEach(el => {
-        el.addEventListener("change", scheduleAvailability);
-        el.addEventListener("input", scheduleAvailability);
-      });
-      refreshProducts();
-
-      form.onsubmit = async event => {
-        event.preventDefault();
-        if (submit.disabled) return;
-        submit.disabled = true;
-        submit.textContent = "Creating Order…";
-        const data = Object.fromEntries(new FormData(form));
-        data.order_type = selectedOrderType();
-        data.customer_name = String(data.customer_name || "").trim();
-        data.product = Number(data.product);
-        data.quantity = Number(data.quantity);
-        delete data.product_category;
-        if (isLocal) {
-          data.customer_email = "";
-          data.vendor_email = "";
-          data.vendor_emails = [];
-          data.vendor_whatsapp = "";
-        } else {
-          data.vendor_emails = String(data.vendor_emails || "").split(/[\s,;]+/).map(email => email.trim()).filter(Boolean);
-          data.vendor_email = data.vendor_emails[0] || "";
-          delete data.sender_email;
-        }
-        try {
-          const result = await API.orders.create(data);
-          toast(`${isLocal ? "" : ""} order created successfully.`);
-          if (isLocal) {
-            lastLocalNote = { order_number: result.order_number || result.order?.order_number || "Created", note: data.notes || "" };
-            renderForm();
-          } else {
-            await loadPage("production");
+          for (const line of lineItems) {
+            const orderType = line.product.product_type === "finished" ? "finished" : "semi-finished";
+            const check = await API.orders.availability(line.product.id, line.quantity, orderType);
+            if (!check.available) throw new Error(`${line.product.name}: ${check.message || "Insufficient availability."}`);
+            const result = await API.orders.create({ ...shared, product:Number(line.product.id), quantity:line.quantity, order_type:orderType, priority:line.priority });
+            created.push(result.order_number || line.product.name);
           }
-        } catch (error) {
-          toast(error.message, "error");
-          submit.textContent = `Create ${isLocal ? "" : ""} Order`;
-          await checkAvailability();
-        }
+          lastCreated = `${created.length} order line(s) created successfully: ${created.join(", ")}. Each selected product is recorded as an individual order.`;
+          selected.clear(); render(); toast("Order(s) created successfully.");
+          if (emailMode) await loadPage("production");
+        } catch (error) { toast(error.message || "Unable to create order.", "error"); submit.disabled = false; submit.textContent = "Create Order"; }
       };
     }
-
-    renderForm();
+    render();
   }
 
 
@@ -1124,21 +1034,21 @@ function editProduct(id) {
       </tr>`;
     const orderRows = (rows, isHeld = false) => rows.length ? rows.map(order => `
       <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""}`)}">
+        <td>${date(order.created_at)}</td>
         <td><button type="button" class="btn small order-number-button" data-received-order-details="${order.id}" data-short-label="${esc(String(order.order_number || "").slice(-4))}" aria-expanded="false">${esc(String(order.order_number || "").slice(-4))}</button></td>
-        <td>${esc(order.order_type === "finished" ? "Finished" : "Semi-Finished")}</td>
         <td>${esc(order.product_name || "—")}</td>
         <td>${num(order.quantity,4)} ${esc(order.unit || "")}</td>
-        <td>${date(order.created_at)}</td>
+        <td>${badge(String(order.priority || "normal").toUpperCase())}</td>
         <td>${badge(isHeld ? "On Hold" : "Pending")}</td>
         <td>${canAccept && !isHeld ? `<button class="btn primary small" data-accept-order="${order.id}">Accept</button>` : "—"}</td>
       </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="7">${empty("No orders in this list.")}</td></tr>`;
     const historyRows = history.length ? history.map(order => `
       <tr data-search="${esc(`${order.order_number || ""} ${order.product_name || ""}`)}">
+        <td>${date(order.created_at)}</td>
         <td><button type="button" class="btn small order-number-button" data-received-order-details="${order.id}" data-short-label="${esc(String(order.order_number || "").slice(-4))}" aria-expanded="false">${esc(String(order.order_number || "").slice(-4))}</button></td>
-        <td>${esc(order.order_type === "finished" ? "Finished" : "Semi-Finished")}</td>
         <td>${esc(order.product_name || "—")}</td>
         <td>${num(order.quantity,4)} ${esc(order.unit || "")}</td>
-        <td>${date(order.created_at)}</td>
+        <td>${badge(String(order.priority || "normal").toUpperCase())}</td>
         <td>${badge(order.received_status === "on-hold" ? "On Hold" : "Accepted")}</td>
         <td>—</td>
       </tr>${detailsRow(order)}`).join("") : `<tr><td colspan="7">${empty("No accepted orders have been stored yet.")}</td></tr>`;
@@ -1148,16 +1058,16 @@ function editProduct(id) {
         <div class="section-head"><div><h2>Received Orders</h2><p class="muted">Review incoming orders and accept them into the Orders section.</p></div></div>
         <div class="search-toolbar"><input id="receivedOrderSearch" type="search" placeholder="Search order number or product..."></div>
         <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
+          <thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead>
           <tbody id="receivedOrderRows">${orderRows(pending)}</tbody>
         </table></div>
         ${onHold.length ? `<div class="section-head" style="margin-top:24px"><div><h3>Orders On Hold</h3><p class="muted">Orders previously placed on hold.</p></div></div>
-          <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="heldOrderRows">${orderRows(onHold, true)}</tbody></table></div>` : ""}
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="heldOrderRows">${orderRows(onHold, true)}</tbody></table></div>` : ""}
       </section>
       <section class="card" style="margin-top:18px">
         <div class="section-head"><div><h2>Stored History</h2><p class="muted">Accepted orders remain available here for reference.</p></div></div>
         <div class="search-toolbar"><input id="receivedHistorySearch" type="search" placeholder="Search accepted order number or product..."></div>
-        <div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Type</th><th>Product</th><th>Qty</th><th>Received</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedHistoryRows">${historyRows}</tbody></table></div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedHistoryRows">${historyRows}</tbody></table></div>
       </section>`;
 
     const bindSearch = (inputId, bodyIds) => document.getElementById(inputId)?.addEventListener("input", event => {
