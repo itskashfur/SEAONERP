@@ -188,7 +188,7 @@ class InventoryViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({"detail":str(e)},status=400)
 
 class OrderViewSet(viewsets.ModelViewSet):
-    queryset=Order.objects.select_related("product").order_by("-priority", "-created_at"); serializer_class=OrderSerializer
+    queryset=Order.objects.select_related("product").order_by("-created_at"); serializer_class=OrderSerializer
     def get_permissions(self):
         self.required_permission="orders.received.view" if self.action == "list" else ("orders.view" if self.action in ("retrieve","availability") else "orders.write"); return [RolePermission()]
 
@@ -209,7 +209,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def perform_create(self,serializer):
         data=self.request.data
-        order_type=str(data.get("order_type", "semi-finished")).strip().lower()
+        order_type=str(data.get("order_type") or ("finished" if serializer.validated_data["product"].product_type in ("finished", "raw-material") else "semi-finished")).strip().lower()
         order_type={"manufactured":"semi-finished","readymade":"finished"}.get(order_type,order_type)
         if order_type not in ("semi-finished", "finished"):
             raise ValidationError({"detail":"Order type must be Semi-Finished or Finished."})
@@ -233,7 +233,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         try:
             product=Product.objects.get(pk=request.data.get("product"))
             quantity=Decimal(str(request.data.get("quantity", "0")))
-            order_type=str(request.data.get("order_type", "semi-finished"))
+            order_type=str(request.data.get("order_type") or ("finished" if product.product_type in ("finished", "raw-material") else "semi-finished"))
             check=order_availability(product,quantity,order_type)
             if not check["available"]:
                 Notification.objects.create(title="Order blocked: insufficient stock",message=f"{request.data.get('customer_name','Customer')}: {product.name} x {quantity}. {check['message']}",kind="warning")
@@ -265,6 +265,23 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.refresh_from_db()
         Notification.objects.create(title="Order accepted",message=f"{order.order_number} was accepted and moved to Orders.",kind="success")
         record_audit(request,"order.accepted","Orders",f"Accepted {order.order_number}")
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True,methods=["post"])
+    @transaction.atomic
+    def reject(self, request, pk=None):
+        order = self.get_object()
+        reason = str(request.data.get("reason", "")).strip()
+        if order.status != "pending-acceptance":
+            return Response({"detail": "Only a received order can be rejected."}, status=400)
+        if not reason:
+            return Response({"detail": "A rejection reason is required."}, status=400)
+        order.status = "rejected"
+        order.received_status = "rejected"
+        order.rejection_reason = reason
+        order.save(update_fields=["status", "received_status", "rejection_reason"])
+        Notification.objects.create(title="Order rejected", message=f"{order.order_number} was rejected. Reason: {reason}", kind="warning")
+        record_audit(request, "order.rejected", "Received Orders", f"Rejected {order.order_number}: {reason}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
