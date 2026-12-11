@@ -3184,3 +3184,82 @@ body:has(#adminNav) .sidebar-bottom {
         gap: 4px 9px;
     }
 }
+
+
+/* Live Orders: align DATE, ORDER and PRODUCT with the Received Orders table */
+.order-list-section .data-table thead th {
+    padding: 11px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+    color: #475467;
+    background: #f8fafc;
+}
+
+.order-list-section .data-table tbody td {
+    padding: 14px 12px;
+    font-size: 15px;
+    color: #1f2937;
+    vertical-align: middle;
+}
+
+.order-list-section .live-order-date {
+    min-width: 115px;
+    white-space: nowrap;
+    font-weight: 400;
+}
+
+.order-list-section .live-order-number {
+    min-width: 76px;
+    white-space: nowrap;
+}
+
+.order-list-section .order-number-text {
+    display: inline;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #1f2937;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: inherit;
+    box-shadow: none;
+}
+
+.order-list-section .live-order-product-cell {
+    min-width: 330px;
+}
+
+.order-list-section .live-order-product {
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+}
+
+.order-list-section .live-order-product-name {
+    color: #1f2937;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.order-list-section .live-order-product-details {
+    gap: 4px 9px;
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.order-list-section .live-order-detail-value:not(:last-of-type)::after {
+    margin-left: 9px;
+}
+
+@media (max-width: 760px) {
+    .order-list-section .live-order-product-cell {
+        min-width: 300px;
+    }
+    .order-list-section .data-table tbody td {
+        padding: 12px 10px;
+    }
+}
