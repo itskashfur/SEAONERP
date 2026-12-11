@@ -796,7 +796,7 @@ function editProduct(id) {
         </div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Date</th><th>ORD</th><th>Product</th><th>Qty</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Date</th><th>ORD</th><th>Product</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead>
                 <tbody id="ordersRows"></tbody>
             </table>
         </div>
@@ -830,15 +830,29 @@ function editProduct(id) {
                     rawType === "readymade" ? "Finished" :
                     o.order_type || "—";
 
+                const productDetails = `
+                    <div class="live-order-product-details">
+                        <span><strong>${num(o.quantity, 4)} ${esc(o.unit || "pcs")}</strong></span>
+                        <span><strong>${esc(o.color || "—")}</strong></span>
+                        <span><strong>${esc(o.size || "—")}</strong></span>
+                        <span><strong>${esc(o.thickness ?? "—")}</strong></span>
+                        <span><strong>${esc(o.liner_type || "General")}</strong></span>
+                        <span>Note: ${esc(o.notes || "—")}</span>
+                        ${String(o.priority || "").toLowerCase() === "high" ? '<span class="live-order-urgent">Urgently Required</span>' : ""}
+                    </div>`;
+
                 return `
                     <tr>
                         <td>${date(o.created_at)}</td>
-                        <td><button type="button" class="btn small order-number-button" data-order-details="${o.id}" data-short-label="${esc(String(o.order_number || "").slice(-4))}">${esc(String(o.order_number || "").slice(-4))}</button></td>
-                        <td>${esc(o.product_name)}</td>
-                        <td>${num(o.quantity, 4)} ${esc(o.unit || "")}</td>
+                        <td><span class="order-number-text">${esc(String(o.order_number || "").slice(-4))}</span></td>
+                        <td>
+                            <div class="live-order-product">
+                                <strong class="live-order-product-name">${esc(o.product_name)}</strong>
+                                ${productDetails}
+                            </div>
+                        </td>
                         <td>${badge(displayStatus)}</td>
                         <td>${badge(String(o.priority || "normal").toUpperCase())}</td>
-                        <td>${date(o.created_at)}</td>
                         <td>
                             ${
                                 next
@@ -862,34 +876,9 @@ function editProduct(id) {
                             }
                         </td>
                     </tr>
-                    <tr class="order-product-details hidden" id="order-details-${o.id}">
-                      <td colspan="7">
-                        <div class="inline-product-details">
-                          <strong>Order ${esc(o.order_number)} — Full Details</strong>
-                          <span>Notes: ${esc(o.notes || "—")}</span>
-                          ${o.rejection_reason ? `<span>Rejection Reason: ${esc(o.rejection_reason)}</span>` : ""}
-                          <span>SKU: ${esc(o.product_sku || "—")}</span>
-                          <span>Type: ${esc(o.product_type || "—")}</span>
-                          <span>Liner Type: ${esc(o.liner_type || "—")}</span>
-                          <span>Thickness: ${esc(o.thickness ?? "—")}</span>
-                          <span>Size: ${esc(o.size || "—")}</span>
-                          <span>Colour: ${esc(o.color || "—")}</span>
-                          <span>Unit: ${esc(o.unit || "—")}</span>
-                        </div>
-                      </td>
-                    </tr>
                 `;
             }).join("")
-            : `<tr><td colspan="8">${empty()}</td></tr>`;
-
-        $("#ordersRows").querySelectorAll("[data-order-details]").forEach(button => {
-          button.onclick = () => {
-            const row = document.getElementById(`order-details-${button.dataset.orderDetails}`);
-            row?.classList.toggle("hidden");
-            button.setAttribute("aria-expanded", String(!row?.classList.contains("hidden")));
-            button.textContent = row?.classList.contains("hidden") ? button.dataset.shortLabel : "Hide ▴";
-          };
-        });
+            : `<tr><td colspan="6">${empty()}</td></tr>`;
 
         $("#ordersRows")
             .querySelectorAll("select[data-transition]")
@@ -1134,7 +1123,7 @@ function editProduct(id) {
   function renderProduction(){
     pageEl.innerHTML=`<div class="section-head"><div><h2>Production Queue</h2><p class="muted">Work orders, output and completion.</p></div><button class="btn primary" data-action="add">+ Start Production</button></div>
       <div class="search-toolbar"><input id="productionSearch" type="search" placeholder="Search job, product or operator..."></div>
-      <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Job</th><th>Product</th><th>Qty</th><th>Produced</th><th>Operator</th><th>Status</th><th>Action</th></tr></thead><tbody id="productionRows">${state.production.length?state.production.map(p=>`<tr><td>${esc(p.production_number)}</td><td>${esc(p.product_name)}</td><td>${num(p.quantity)}</td><td>${num(p.produced_quantity)}</td><td>${esc(p.assigned_to||"-")}</td><td>${badge(p.status)}</td><td>${p.status!=="completed"?`<button class="btn small" data-complete="${p.id}">Complete</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="8">${empty()}</td></tr>`}</tbody></table></div></div>`;
+      <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Job</th><th>Product</th><th>Qty</th><th>Produced</th><th>Operator</th><th>Status</th><th>Action</th></tr></thead><tbody id="productionRows">${state.production.length?state.production.map(p=>`<tr><td>${esc(p.production_number)}</td><td>${esc(p.product_name)}</td><td>${num(p.quantity)}</td><td>${num(p.produced_quantity)}</td><td>${esc(p.assigned_to||"-")}</td><td>${badge(p.status)}</td><td>${p.status!=="completed"?`<button class="btn small" data-complete="${p.id}">Complete</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="6">${empty()}</td></tr>`}</tbody></table></div></div>`;
     bindTableSearch("productionSearch","productionRows");
     pageEl.querySelector('[data-action="add"]').onclick=addProduction;
     pageEl.querySelectorAll("[data-complete]").forEach(b=>b.onclick=async()=>{try{await API.production.complete(b.dataset.complete);toast("Production completed.");loadPage("production")}catch(e){toast(e.message,"error")}});
