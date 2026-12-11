@@ -831,13 +831,13 @@ function editProduct(id) {
                     o.order_type || "—";
 
                 const productDetails = `
-                    <div class="live-order-product-details">
-                        <span><strong>${num(o.quantity, 4)} ${esc(o.unit || "pcs")}</strong></span>
-                        <span><strong>${esc(o.color || "—")}</strong></span>
-                        <span><strong>${esc(o.size || "—")}</strong></span>
-                        <span><strong>${esc(o.thickness ?? "—")}</strong></span>
-                        <span><strong>${esc(o.liner_type || "General")}</strong></span>
-                        <span>Note: ${esc(o.notes || "—")}</span>
+                    <div class="live-order-product-details" aria-label="Product details">
+                        <span class="live-order-detail-value"><strong>${num(o.quantity, 4)} ${esc(o.unit || "pcs")}</strong></span>
+                        <span class="live-order-detail-value"><strong>${esc(o.color || o.colour || "—")}</strong></span>
+                        <span class="live-order-detail-value"><strong>${esc(o.size || "—")}</strong></span>
+                        <span class="live-order-detail-value"><strong>${esc(o.thickness ?? "—")}</strong></span>
+                        <span class="live-order-detail-value"><strong>${esc(o.liner_type || o.liner || "General")}</strong></span>
+                        <span class="live-order-detail-note">Note: <strong>${esc(o.notes || "—")}</strong></span>
                         ${String(o.priority || "").toLowerCase() === "high" ? '<span class="live-order-urgent">Urgently Required</span>' : ""}
                     </div>`;
 
