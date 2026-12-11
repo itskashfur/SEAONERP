@@ -325,15 +325,6 @@ class OrderViewSet(viewsets.ModelViewSet):
                 quantity=order.quantity,reference=order.order_number,notes="Order dispatched")
         order.status=new_status
         order.save(update_fields=["status"])
-        if new_status == "packed":
-            DeliveryChallan.objects.get_or_create(
-                order=order,
-                defaults={
-                    "challan_number": f"DC-{timezone.now():%Y%m%d}-{secrets.token_hex(3).upper()}",
-                    "quantity": order.quantity,
-                    "created_by": request.user,
-                },
-            )
         Notification.objects.create(title="Order status updated",message=f"{order.order_number} status changed to {new_status.replace('-', ' ')}.",kind="order")
         record_audit(request,"order.status_changed","Orders",f"{order.order_number} -> {new_status}")
         return Response(self.get_serializer(order).data)
@@ -540,11 +531,11 @@ def warehouse(request):
 
 @api_view(["GET", "POST", "PATCH"])
 def delivery_challans(request, pk=None):
-    """Manage challan records and the saved printable document data."""
+    """Create independent partial-dispatch challans and retain immutable print snapshots."""
     if request.method == "GET":
         if not user_can(request.user, "orders.view"):
             return Response({"detail": "Permission denied."}, status=403)
-        rows = DeliveryChallan.objects.select_related("order", "order__product").order_by("-issued_at")
+        rows = DeliveryChallan.objects.filter(printed_at__isnull=False).select_related("order", "order__product").order_by("-issued_at")
         return Response(DeliveryChallanSerializer(rows, many=True).data)
 
     if request.method == "POST":
@@ -553,18 +544,26 @@ def delivery_challans(request, pk=None):
         try:
             with transaction.atomic():
                 order = Order.objects.select_for_update().select_related("product").get(pk=request.data.get("order"))
+                remaining = order.quantity - order.dispatched_quantity
                 if order.status not in ("packed", "dispatched"):
                     return Response({"detail": "A challan is available after an order is packed."}, status=400)
-                challan, created = DeliveryChallan.objects.get_or_create(
+                if remaining <= 0:
+                    return Response({"detail": "This order has no remaining quantity to dispatch."}, status=400)
+                challan = DeliveryChallan.objects.create(
                     order=order,
-                    defaults={
-                        "challan_number": f"DC-{timezone.now():%Y%m%d}-{secrets.token_hex(3).upper()}",
-                        "quantity": order.quantity,
-                        "created_by": request.user,
+                    challan_number=f"DC-{timezone.now():%Y%m%d}-{secrets.token_hex(3).upper()}",
+                    quantity=remaining,
+                    created_by=request.user,
+                    document_data={
+                        "recipient": order.customer_name,
+                        "particulars": order.product.name,
+                        "order_number": order.order_number,
+                        "product_name": order.product.name,
+                        "unit": order.product.unit,
+                        "priority": order.priority,
+                        "notes": order.notes,
                     },
                 )
-                if not created:
-                    return Response(DeliveryChallanSerializer(challan).data, status=200)
                 record_audit(request, "delivery_challan.created", "Delivery Challan",
                              f"Created {challan.challan_number} for {order.order_number}")
                 return Response(DeliveryChallanSerializer(challan).data, status=201)
@@ -578,42 +577,57 @@ def delivery_challans(request, pk=None):
     try:
         with transaction.atomic():
             challan = DeliveryChallan.objects.select_for_update().select_related("order", "order__product").get(pk=pk)
-            if request.method == "PATCH":
-                action_name = request.data.get("action", "save")
-                if action_name in ("save", "print"):
-                    payload = request.data.get("document_data", {})
-                    if not isinstance(payload, dict):
-                        return Response({"detail": "Invalid challan details."}, status=400)
-                    try:
-                        quantity = Decimal(str(request.data.get("quantity", challan.quantity)))
-                    except Exception:
-                        return Response({"detail": "Enter a valid quantity."}, status=400)
-                    if quantity < 0 or quantity > challan.order.quantity:
-                        return Response({"detail": f"Quantity must be between 0 and {challan.order.quantity}."}, status=400)
-                    challan.quantity = quantity
-                    challan.document_data = payload
-                    if action_name == "print":
-                        challan.printed_at = timezone.now()
-                    challan.save(update_fields=["quantity", "document_data", "printed_at"])
-                    record_audit(request, f"delivery_challan.{action_name}", "Delivery Challan",
-                                 f"{action_name.title()} details for {challan.challan_number}")
-                    return Response(DeliveryChallanSerializer(challan).data)
-                if action_name == "complete":
-                    if challan.status != "completed":
-                        challan.status = "completed"
-                        challan.completed_at = timezone.now()
-                        challan.save(update_fields=["status", "completed_at"])
-                        order = challan.order
-                        order.status = "delivered"
-                        order.save(update_fields=["status"])
-                        Notification.objects.create(
-                            title="Delivery completed successfully",
-                            message=f"{order.order_number} was delivered using {challan.challan_number}.",
-                            kind="success",
-                        )
-                        record_audit(request, "delivery_challan.completed", "Delivery Challan",
-                                     f"Completed {challan.challan_number} for {order.order_number}")
-                    return Response(DeliveryChallanSerializer(challan).data)
+            order = Order.objects.select_for_update().get(pk=challan.order_id)
+            action_name = request.data.get("action", "save")
+            if action_name in ("save", "print"):
+                if challan.printed_at:
+                    return Response({"detail": "This challan has already been printed. Create a new challan for another dispatch."}, status=400)
+                payload = request.data.get("document_data", {})
+                if not isinstance(payload, dict):
+                    return Response({"detail": "Invalid challan details."}, status=400)
+                try:
+                    quantity = Decimal(str(request.data.get("quantity", challan.quantity)))
+                except Exception:
+                    return Response({"detail": "Enter a valid quantity."}, status=400)
+                remaining = order.quantity - order.dispatched_quantity
+                if quantity < 1 or quantity > remaining:
+                    return Response({"detail": f"Quantity must be between 1 and the remaining ordered quantity ({remaining})."}, status=400)
+                # Merge a server-side snapshot of product/order facts with editable challan fields.
+                snapshot = {
+                    "order_number": order.order_number,
+                    "order_date": order.created_at.isoformat(),
+                    "customer_name": order.customer_name,
+                    "product_name": order.product.name,
+                    "unit": order.product.unit,
+                    "priority": order.priority,
+                    "ordered_quantity": str(order.quantity),
+                    "dispatched_before": str(order.dispatched_quantity),
+                    **payload,
+                    "quantity": str(quantity),
+                }
+                challan.quantity = quantity
+                challan.document_data = snapshot
+                fields = ["quantity", "document_data"]
+                if action_name == "print":
+                    challan.printed_at = timezone.now()
+                    challan.status = "completed"
+                    fields += ["printed_at", "status"]
+                    order.dispatched_quantity = order.dispatched_quantity + quantity
+                    order.status = "delivered" if order.dispatched_quantity >= order.quantity else "dispatched"
+                    order.save(update_fields=["dispatched_quantity", "status"])
+                    Notification.objects.create(
+                        title="Delivery challan printed",
+                        message=f"{quantity} {order.product.unit} of {order.order_number} dispatched on {challan.challan_number}.",
+                        kind="success",
+                    )
+                challan.save(update_fields=fields)
+                record_audit(request, f"delivery_challan.{action_name}", "Delivery Challan",
+                             f"{action_name.title()} {challan.challan_number} for {order.order_number}: {quantity}")
+                return Response(DeliveryChallanSerializer(challan).data)
+            if action_name == "complete":
+                if not challan.printed_at:
+                    return Response({"detail": "Print the challan before completing it."}, status=400)
+                return Response(DeliveryChallanSerializer(challan).data)
             return Response({"detail": "Unsupported request."}, status=405)
     except DeliveryChallan.DoesNotExist:
         return Response({"detail": "Delivery challan not found."}, status=404)
