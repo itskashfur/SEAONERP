@@ -842,9 +842,9 @@ function editProduct(id) {
 
                 return `
                     <tr>
-                        <td>${date(o.created_at)}</td>
-                        <td><span class="order-number-text">${esc(String(o.order_number || "").slice(-4))}</span></td>
-                        <td>
+                        <td class="live-order-date">${date(o.created_at)}</td>
+                        <td class="live-order-number"><span class="order-number-text">${esc(String(o.order_number || "").slice(-4))}</span></td>
+                        <td class="live-order-product-cell">
                             <div class="live-order-product">
                                 <strong class="live-order-product-name">${esc(o.product_name)}</strong>
                                 ${productDetails}
