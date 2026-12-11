@@ -1,6 +1,5 @@
 /*
   SEAON ERP FRONTEND CONTROLLER
-
   This is intentionally one readable file.
   Each section is a small screen:
     dashboard -> inventory -> orders -> production -> BOM -> warehouse
