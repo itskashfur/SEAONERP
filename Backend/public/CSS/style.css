@@ -3136,7 +3136,28 @@ body:has(#adminNav) .sidebar-bottom {
 
 .live-order-product-details strong {
     color: var(--gray-800, #334155);
-    font-weight: 600;
+    font-weight: 700;
+}
+
+.live-order-detail-value {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}
+
+.live-order-detail-value:not(:last-of-type)::after {
+    content: "|";
+    color: #94a3b8;
+    font-weight: 400;
+    margin-left: 13px;
+}
+
+.live-order-detail-note {
+    white-space: normal;
+}
+
+.live-order-detail-note strong {
+    font-weight: 700;
 }
 
 .live-order-urgent {
