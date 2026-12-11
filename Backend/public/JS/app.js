@@ -1067,19 +1067,22 @@ function editProduct(id) {
     const selected = new Map();
     const selectedOrders = new Set();
     const qtyByOrder = new Map();
-    let activeTab = "live";
+    const selectedSaved = new Set();
     const fmt = n => Number(n || 0).toLocaleString(undefined,{maximumFractionDigits:4});
     const remaining = o => Math.max(0, Number(o.quantity||0)-Number(o.dispatched_quantity||0));
     const priorityBadge = p => `<span class="dc-priority ${esc(String(p||"normal").toLowerCase())}">${esc(String(p||"normal").toUpperCase())}</span>`;
     const detailLine = o => `<div class="dc-details"><b>Product Details:</b><span>Unit: ${esc(o.unit||"—")}</span><span>Colour: ${esc(o.color||o.colour||"—")}</span><span>Size: ${esc(o.size||"—")}</span><span>Thickness: ${esc(o.thickness||"—")}</span><span>Liner Type: ${esc(o.liner_type||o.liner||"—")}</span><span>Note: ${esc(o.notes||"—")}</span></div>`;
     pageEl.innerHTML = `
       <section class="card dc-shell">
-        <div class="dc-tabs"><button class="dc-tab active" data-dc-tab="live">Live Delivery Challan</button><button class="dc-tab" data-dc-tab="saved">Saved Challan</button></div>
+        <div class="dc-tabs"><button class="dc-tab active" type="button">Live Delivery Challan</button></div>
         <div id="dc-live-panel">
           <div class="table-wrap"><table class="data-table dc-table"><thead><tr><th><input type="checkbox" id="dc-select-all" aria-label="Select all orders"></th><th>DATE</th><th>ORD</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>QTY</th></tr></thead><tbody id="dc-live-rows"></tbody></table></div>
           <div class="dc-footer"><span class="muted" id="dc-selection-hint">Select an order first, then select its product.</span><div><button class="btn" id="dc-show" disabled>SHOW DC</button> <button class="btn primary" id="dc-print" disabled>PRINT DC</button></div></div>
         </div>
-        <div id="dc-saved-panel" hidden><div class="table-wrap"><table class="data-table dc-table"><thead><tr><th>Order Date</th><th>Created Date</th><th>Product</th><th>Qty Sent</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead><tbody id="dc-saved-rows"></tbody></table></div></div>
+      </section>
+      <section class="card dc-shell dc-saved-shell">
+        <div class="dc-tabs"><button class="dc-tab active" type="button">Saved Challan</button></div>
+        <div id="dc-saved-panel"><div class="table-wrap"><table class="data-table dc-table"><thead><tr><th><input type="checkbox" id="dc-saved-select-all" aria-label="Select all saved challans"></th><th>Order Date</th><th>Created Date</th><th>Product</th><th>Qty Sent</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead><tbody id="dc-saved-rows"></tbody></table></div><div class="dc-footer"><span class="muted" id="dc-saved-selection-hint">Select saved challans to show or print them together.</span><div><button class="btn" id="dc-saved-show" disabled>SHOW SELECTED</button> <button class="btn primary" id="dc-saved-print" disabled>PRINT SELECTED</button></div></div></div>
       </section>`;
 
     const renderLive = () => {
@@ -1097,26 +1100,107 @@ function editProduct(id) {
       $("#dc-selection-hint").textContent=count?`${count} order/product selection(s) ready. Quantities cannot exceed remaining ordered quantity.`:"Select an order first, then select its product.";
       $("#dc-select-all").checked=liveOrders.length>0&&selectedOrders.size===liveOrders.length;
     };
+    const snapshotPage = (c) => {
+      const d=c.document_data||{};
+      return `<section class="challan-page"><div class="head"><h2>${esc(d.company_name||"SEAON ADHESIVE TAPES PVT. LIMITED")}</h2><h1>DELIVERY CHALLAN</h1><b>${esc(c.challan_number)}</b></div><div class="meta"><div><b>Customer:</b> ${esc(d.recipient||d.customer_name||c.customer_name||"")}</div><div><b>Order:</b> ${esc(d.order_number||c.order_number||"")}</div><div><b>Order Date:</b> ${esc(d.order_date||date(c.order_created_at))}</div><div><b>Challan Date:</b> ${esc(d.challan_date||date(c.printed_at||c.issued_at))}</div><div><b>Address:</b> ${esc(d.address||"")}</div><div><b>GST:</b> ${esc(d.gst_number||"")}</div></div><table><thead><tr><th>Product</th><th>Priority</th><th>Quantity</th></tr></thead><tbody><tr><td>${esc(d.product_name||c.product_name||"")}</td><td>${esc(String(d.priority||c.priority||"").toUpperCase())}</td><td>${esc(d.quantity||c.quantity)} ${esc(d.unit||c.unit||"")}</td></tr></tbody></table><p>${esc(d.terms||d.notes||"")}</p><div class="sign"><span>Receiver Signature<br><br>__________________</span><span>Authorised Signature<br><br>__________________</span></div></section>`;
+    };
+    const writePrintDocument = (w, pages, title="Delivery Challans") => {
+      w.document.open();
+      w.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>
+        @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:14px Arial,sans-serif;color:#172033;margin:0}
+        .challan-page{min-height:265mm;page-break-after:always;break-after:page;padding:4mm 0}
+        .challan-page:last-child{page-break-after:auto;break-after:auto}
+        .head{text-align:center;border-bottom:2px solid #222;padding-bottom:14px}
+        table{width:100%;border-collapse:collapse;margin-top:24px}td,th{border:1px solid #555;padding:12px;text-align:left}
+        .meta{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+        .sign{display:flex;justify-content:space-between;margin-top:90px}
+        @media screen{body{padding:24px;background:#eef2f7}.challan-page{background:#fff;padding:24px;margin:0 auto 24px;max-width:800px;box-shadow:0 2px 12px #0001}}
+      </style></head><body>${pages.join("")}</body></html>`);
+      w.document.close();
+    };
     const printSnapshot = (c) => {
-      const d=c.document_data||{}; const w=window.open("","_blank","width=900,height=900");
+      const w=window.open("","_blank","width=900,height=900");
       if(!w){toast("Allow pop-ups to show or print the challan.","warning");return;}
-      w.document.write(`<!doctype html><html><head><title>${esc(c.challan_number)}</title><style>body{font:14px Arial;padding:32px;color:#172033}.head{text-align:center;border-bottom:2px solid #222;padding-bottom:14px}table{width:100%;border-collapse:collapse;margin-top:24px}td,th{border:1px solid #555;padding:12px;text-align:left}.meta{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}.sign{display:flex;justify-content:space-between;margin-top:90px}</style></head><body><div class="head"><h2>${esc(d.company_name||"SEAON ADHESIVE TAPES PVT. LIMITED")}</h2><h1>DELIVERY CHALLAN</h1><b>${esc(c.challan_number)}</b></div><div class="meta"><div><b>Customer:</b> ${esc(d.recipient||d.customer_name||c.customer_name||"")}</div><div><b>Order:</b> ${esc(d.order_number||c.order_number||"")}</div><div><b>Order Date:</b> ${esc(d.order_date||date(c.order_created_at))}</div><div><b>Challan Date:</b> ${esc(d.challan_date||date(c.printed_at||c.issued_at))}</div><div><b>Address:</b> ${esc(d.address||"")}</div><div><b>GST:</b> ${esc(d.gst_number||"")}</div></div><table><thead><tr><th>Product</th><th>Priority</th><th>Quantity</th></tr></thead><tbody><tr><td>${esc(d.product_name||c.product_name||"")}</td><td>${esc(String(d.priority||c.priority||"").toUpperCase())}</td><td>${esc(d.quantity||c.quantity)} ${esc(d.unit||c.unit||"")}</td></tr></tbody></table><p>${esc(d.terms||d.notes||"")}</p><div class="sign"><span>Receiver Signature<br><br>__________________</span><span>Authorised Signature<br><br>__________________</span></div></body></html>`);w.document.close();w.onload=()=>w.print();
+      writePrintDocument(w,[snapshotPage(c)],c.challan_number||"Delivery Challan");
+      w.onload=()=>w.print();
     };
     const renderSaved = () => {
       const body=$("#dc-saved-rows");
-      body.innerHTML=challans.length?challans.map(c=>`<tr><td>${date(c.order_created_at)}</td><td>${date(c.printed_at||c.issued_at)}</td><td><b>${esc(c.product_name||"—")}</b><div class="muted small">${esc(c.order_number||"")} · ${esc(c.challan_number||"")}</div>${c.document_data?.notes?`<small>${esc(c.document_data.notes)}</small>`:""}</td><td>${fmt(c.quantity)} ${esc(c.unit||"")}</td><td>${badge(c.status==="completed"?"Delivered":"Saved")}</td><td>${priorityBadge(c.priority)}</td><td><button class="btn small primary" data-dc-show-saved="${c.id}">SHOW</button></td></tr>`).join(""):`<tr><td colspan="7">${empty("No printed challans yet.")}</td></tr>`;
+      body.innerHTML=challans.length?challans.map(c=>`<tr><td><input type="checkbox" data-dc-saved="${c.id}" ${selectedSaved.has(String(c.id))?"checked":""}></td><td>${date(c.order_created_at)}</td><td>${date(c.printed_at||c.issued_at)}</td><td><b>${esc(c.product_name||"—")}</b><div class="muted small">${esc(c.order_number||"")} · ${esc(c.challan_number||"")}</div>${c.document_data?.notes?`<small>${esc(c.document_data.notes)}</small>`:""}</td><td>${fmt(c.quantity)} ${esc(c.unit||"")}</td><td>${badge(c.status==="completed"?"Delivered":"Saved")}</td><td>${priorityBadge(c.priority)}</td><td><button class="btn small primary" data-dc-show-saved="${c.id}">SHOW</button></td></tr>`).join(""):`<tr><td colspan="8">${empty("No printed challans yet.")}</td></tr>`;
+      body.querySelectorAll("[data-dc-saved]").forEach(el=>el.onchange=()=>{const id=el.dataset.dcSaved;el.checked?selectedSaved.add(id):selectedSaved.delete(id);updateSavedSelection();});
       body.querySelectorAll("[data-dc-show-saved]").forEach(b=>b.onclick=()=>{const c=challans.find(x=>String(x.id)===b.dataset.dcShowSaved);if(c)printSnapshot(c);});
+      updateSavedSelection();
     };
     $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
+    const updateSavedSelection=()=>{
+      const count=selectedSaved.size;
+      $("#dc-saved-show").disabled=!count;
+      $("#dc-saved-print").disabled=!count;
+      $("#dc-saved-selection-hint").textContent=count?`${count} saved challan(s) selected.`:"Select saved challans to show or print them together.";
+      $("#dc-saved-select-all").checked=challans.length>0&&count===challans.length;
+    };
+    $("#dc-saved-select-all").onchange=e=>{
+      selectedSaved.clear();
+      if(e.target.checked)challans.forEach(c=>selectedSaved.add(String(c.id)));
+      renderSaved();
+    };
+    $("#dc-saved-show").onclick=()=>{
+      const rows=challans.filter(c=>selectedSaved.has(String(c.id)));
+      if(!rows.length)return;
+      const w=window.open("","_blank","width=900,height=900");
+      if(!w){toast("Allow pop-ups to show the selected challans.","warning");return;}
+      writePrintDocument(w,rows.map(snapshotPage),`Selected Delivery Challans (${rows.length})`);
+    };
+    $("#dc-saved-print").onclick=()=>{
+      const rows=challans.filter(c=>selectedSaved.has(String(c.id)));
+      if(!rows.length)return;
+      const w=window.open("","_blank","width=900,height=900");
+      if(!w){toast("Allow pop-ups to print the selected challans.","warning");return;}
+      w.onload=()=>w.print();
+      writePrintDocument(w,rows.map(snapshotPage),`Selected Delivery Challans (${rows.length})`);
+      w.focus();
+    };
     $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return `<tr><td>${esc(o.order_number)}</td><td>${esc(o.product_name)}</td><td>${fmt(qtyByOrder.get(id))} ${esc(o.unit||"")}</td><td>${esc(String(o.priority||"normal").toUpperCase())}</td></tr>`;});const w=window.open("","_blank","width=900,height=800");if(!w){toast("Allow pop-ups to show the challan.","warning");return;}w.document.write(`<!doctype html><html><head><title>Delivery Challan Preview</title><style>body{font:14px Arial;padding:32px}h1{text-align:center}table{width:100%;border-collapse:collapse;margin-top:24px}td,th{border:1px solid #555;padding:12px;text-align:left}</style></head><body><h1>DELIVERY CHALLAN PREVIEW</h1><table><thead><tr><th>Order</th><th>Product</th><th>Quantity</th><th>Priority</th></tr></thead><tbody>${rows.join("")}</tbody></table></body></html>`);w.document.close();};
     $("#dc-print").onclick=async()=>{
-      const ids=[...selected.keys()];if(!ids.length)return;const btn=$("#dc-print");btn.disabled=true;
+      const ids=[...selected.keys()];
+      if(!ids.length)return;
+      // Open one window directly from the click gesture. All selected challans
+      // are combined into this document, avoiding browser popup blocking.
+      const printWindow=window.open("","_blank","width=900,height=900");
+      if(!printWindow){toast("Allow pop-ups to print the selected challans.","warning");return;}
+      const btn=$("#dc-print");
+      btn.disabled=true;
+      const printed=[];
       try{
-        for(const id of ids){const o=liveOrders.find(x=>String(x.id)===id);const draft=await API.deliveryChallans.create(Number(id));const documentData={recipient:o.customer_name||"",particulars:o.product_name||"",challan_date:new Date().toISOString().slice(0,10),notes:o.notes||"",company_name:"SEAON ADHESIVE TAPES PVT. LIMITED"};const saved=await API.deliveryChallans.save(draft.id,qtyByOrder.get(id),documentData,"print");printSnapshot(saved);}
-        toast("Selected delivery challan(s) printed and saved.");await loadPage("delivery-challan");
-      }catch(e){toast(e.message,"error");btn.disabled=false;}
+        for(const id of ids){
+          const o=liveOrders.find(x=>String(x.id)===id);
+          if(!o)continue;
+          const draft=await API.deliveryChallans.create(Number(id));
+          const documentData={
+            recipient:o.customer_name||"",
+            particulars:o.product_name||"",
+            challan_date:new Date().toISOString().slice(0,10),
+            notes:o.notes||"",
+            company_name:"SEAON ADHESIVE TAPES PVT. LIMITED"
+          };
+          const saved=await API.deliveryChallans.save(
+            draft.id,qtyByOrder.get(id),documentData,"print"
+          );
+          printed.push(saved);
+        }
+        if(!printed.length)throw new Error("No challans were created for printing.");
+        // Register before writing so a fast about:blank load cannot race the handler.
+        printWindow.onload=()=>printWindow.print();
+        writePrintDocument(printWindow,printed.map(snapshotPage),`Delivery Challans (${printed.length})`);
+        printWindow.focus();
+        toast(`${printed.length} delivery challan(s) generated and saved.`);
+        await loadPage("delivery-challan");
+      }catch(e){
+        printWindow.close();
+        toast(e.message||"Unable to print selected challans.","error");
+        btn.disabled=false;
+      }
     };
-    document.querySelectorAll("[data-dc-tab]").forEach(b=>b.onclick=()=>{activeTab=b.dataset.dcTab;document.querySelectorAll("[data-dc-tab]").forEach(x=>x.classList.toggle("active",x===b));$("#dc-live-panel").hidden=activeTab!=="live";$("#dc-saved-panel").hidden=activeTab!=="saved";});
     renderLive();renderSaved();
   }
 
