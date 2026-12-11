@@ -794,8 +794,8 @@ function editProduct(id) {
             </select>
         </div>
         <div class="table-wrap">
-            <table class="data-table">
-                <thead><tr><th>Date</th><th>ORD</th><th>Product</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead>
+            <table class="data-table live-orders-table">
+                <thead><tr><th>DATE</th><th>ORDER</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>ACTIONS</th></tr></thead>
                 <tbody id="ordersRows"></tbody>
             </table>
         </div>
