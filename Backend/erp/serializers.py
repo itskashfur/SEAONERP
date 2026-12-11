@@ -173,14 +173,21 @@ class DeliveryChallanSerializer(serializers.ModelSerializer):
     order_number = serializers.CharField(source="order.order_number", read_only=True)
     product_name = serializers.CharField(source="order.product.name", read_only=True)
     ordered_quantity = serializers.DecimalField(source="order.quantity", max_digits=14, decimal_places=4, read_only=True)
+    dispatched_quantity = serializers.DecimalField(source="order.dispatched_quantity", max_digits=14, decimal_places=4, read_only=True)
+    remaining_quantity = serializers.SerializerMethodField()
     unit = serializers.CharField(source="order.product.unit", read_only=True)
     order_created_at = serializers.DateTimeField(source="order.created_at", read_only=True)
+    priority = serializers.CharField(source="order.priority", read_only=True)
+    customer_name = serializers.CharField(source="order.customer_name", read_only=True)
+
+    def get_remaining_quantity(self, obj):
+        return str(max(obj.order.quantity - obj.order.dispatched_quantity, 0))
 
     class Meta:
         model = DeliveryChallan
-        fields = ["id", "challan_number", "order", "order_number", "product_name",
-                  "quantity", "ordered_quantity", "unit", "status", "document_data",
-                  "issued_at", "printed_at", "completed_at", "order_created_at"]
-        read_only_fields = ["id", "challan_number", "order", "order_number", "product_name",
-                            "ordered_quantity", "unit", "status", "issued_at",
-                            "printed_at", "completed_at", "order_created_at"]
+        fields = ["id", "challan_number", "order", "order_number", "product_name", "customer_name",
+                  "quantity", "ordered_quantity", "dispatched_quantity", "remaining_quantity", "unit",
+                  "priority", "status", "document_data", "issued_at", "printed_at", "completed_at", "order_created_at"]
+        read_only_fields = ["id", "challan_number", "order", "order_number", "product_name", "customer_name",
+                            "ordered_quantity", "dispatched_quantity", "remaining_quantity", "unit", "priority", "status",
+                            "issued_at", "printed_at", "completed_at", "order_created_at"]
