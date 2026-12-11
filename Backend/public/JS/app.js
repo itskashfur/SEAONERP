@@ -959,8 +959,16 @@ function editProduct(id) {
               <div class="field full"><label>CC Emails</label><textarea name="vendor_emails" rows="3" placeholder="accounts@example.com, manager@example.com"></textarea><small class="muted">Separate multiple addresses with commas, semicolons or new lines.</small></div>
               <div class="field"><label>Vendor WhatsApp</label><input name="vendor_whatsapp" type="tel" placeholder="+919876543210"></div>` : ""}
             <div class="field full"><label>Product Name <span class="muted">(select one or more products)</span></label>
-              <div class="order-product-picker" style="border:1px solid var(--gray-200);border-radius:8px;padding:10px;max-height:220px;overflow:auto">
-                ${products.length ? products.map(p => `<label style="display:flex;gap:10px;align-items:center;padding:7px 4px"><input type="checkbox" data-product-pick="${p.id}" ${selected.has(String(p.id)) ? "checked" : ""}> <span>${esc(p.name)} <small class="muted">${esc(p.sku || "")}</small></span></label>`).join("") : `<span class="muted">No active Inventory/BOM products found.</span>`}
+              <div class="product-dropdown" data-product-dropdown>
+                <button type="button" class="product-dropdown-trigger" aria-expanded="false" aria-controls="orderProductOptions">
+                  <span class="product-dropdown-summary">${selected.size ? `${selected.size} product(s) selected` : "Select products"}</span>
+                  <span class="product-dropdown-chevron" aria-hidden="true">⌄</span>
+                </button>
+                <div class="product-dropdown-panel" id="orderProductOptions" hidden>
+                  <div class="product-dropdown-list">
+                    ${products.length ? products.map(p => `<label class="product-dropdown-option"><input type="checkbox" data-product-pick="${p.id}" ${selected.has(String(p.id)) ? "checked" : ""}> <span class="product-option-copy"><strong>${esc(p.name)}</strong><small>${esc(p.sku || "No product code")}</small></span></label>`).join("") : `<span class="muted">No active Inventory/BOM products found.</span>`}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -970,6 +978,15 @@ function editProduct(id) {
         </form>`;
 
       host.querySelectorAll("[data-order-mode]").forEach(btn => btn.onclick = () => { activeMode = btn.dataset.orderMode; render(); });
+      const dropdown = host.querySelector("[data-product-dropdown]");
+      const dropdownTrigger = dropdown.querySelector(".product-dropdown-trigger");
+      const dropdownPanel = dropdown.querySelector(".product-dropdown-panel");
+      dropdownTrigger.onclick = () => {
+        const isOpen = dropdownTrigger.getAttribute("aria-expanded") === "true";
+        dropdownTrigger.setAttribute("aria-expanded", String(!isOpen));
+        dropdownPanel.hidden = isOpen;
+        dropdown.classList.toggle("is-open", !isOpen);
+      };
       host.querySelectorAll("[data-product-pick]").forEach(box => box.onchange = () => {
         const id = String(box.dataset.productPick);
         if (box.checked) selected.add(id); else selected.delete(id);
@@ -977,8 +994,24 @@ function editProduct(id) {
         const area = host.querySelector("#orderLineItems");
         if (box.checked) area.insertAdjacentHTML("beforeend", productCard(product));
         else area.querySelector(`[data-order-line="${id}"]`)?.remove();
+        host.querySelector(".product-dropdown-summary").textContent = selected.size ? `${selected.size} product(s) selected` : "Select products";
         host.querySelector("#createOrderButton").disabled = selected.size === 0;
       });
+      if (!host.dataset.productDropdownOutsideBound) {
+        host.addEventListener("click", event => {
+          const picker = host.querySelector("[data-product-dropdown]");
+          if (picker && !picker.contains(event.target)) {
+            const trigger = picker.querySelector(".product-dropdown-trigger");
+            const panel = picker.querySelector(".product-dropdown-panel");
+            if (trigger && panel) {
+              trigger.setAttribute("aria-expanded", "false");
+              panel.hidden = true;
+              picker.classList.remove("is-open");
+            }
+          }
+        });
+        host.dataset.productDropdownOutsideBound = "true";
+      }
 
       host.querySelector("#orderForm").onsubmit = async e => {
         e.preventDefault();
