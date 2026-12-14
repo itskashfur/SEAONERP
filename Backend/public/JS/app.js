@@ -379,7 +379,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
     const draw=()=>{
       const q=( $("#invSearch")?.value||"").toLowerCase(), low=$("#invFilter")?.value==="low";
       const rows=state.inventory.filter(i=>(!q||`${i.product_name}`.toLowerCase().includes(q))&&(!low||Number(i.quantity)<=Number(i.minimum_stock)));
-      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>{const details=[i.color&&`Colour: ${i.color}`,i.size&&`Size: ${i.size}`,i.thickness!==null&&i.thickness!==undefined&&i.thickness!==""&&`Thickness: ${i.thickness}`,i.liner_type&&`Liner: ${i.liner_type}`].filter(Boolean);return `<tr><td><strong>${esc(i.product_name)}</strong><div class="muted inventory-product-details">${[...details.map(value=>esc(value)),`SKU: ${esc(i.sku||"—")}`].join(" · ")}</div></td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`}).join(""):`<tr><td colspan="6">${empty()}</td></tr>`;
+      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>{const details=[i.color&&`Colour: ${i.color}`,i.size&&`Size: ${i.size}`,i.thickness!==null&&i.thickness!==undefined&&i.thickness!==""&&`Thickness: ${i.thickness}`,i.liner_type&&`Liner: ${i.liner_type}`].filter(Boolean);return `<tr><td><div class="inline-product-details"><strong>${esc(i.product_name)}</strong>${details.map(value=>`<span>${esc(value)}</span>`).join("")}</div></td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`}).join(""):`<tr><td colspan="6">${empty()}</td></tr>`;
       $("#inventoryRows").querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));
       $("#inventoryRows").querySelectorAll("[data-edit-product]").forEach(b=>b.onclick=()=>editProduct(b.dataset.editProduct));
       $("#inventoryRows").querySelectorAll("[data-delete-product]").forEach(b=>b.onclick=()=>deleteProduct(b.dataset.deleteProduct));
@@ -498,9 +498,9 @@ function productFormMarkup(product = {}) {
       </div>
 
       <div class="field">
-        <label>Liner Type <span class="muted"></span></label>
+        <label>Liner Type <span class="muted">(Optional)</span></label>
         <input type="text" name="liner_type" maxlength="120"
-          placeholder="Enter liner type"
+          placeholder="Enter liner type (optional)"
           value="${esc(product.liner_type || "")}">
       </div>
 
