@@ -3329,3 +3329,55 @@ body:has(#adminNav) .sidebar-bottom {
   .received-product-cell { min-width:230px; }
   .received-product-card { min-width:210px; }
 }
+
+
+/* Grouped inventory variants in Create Order */
+.variant-group-card {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid #dbe4f0;
+  border-radius: 12px;
+  background: #fbfdff;
+}
+.variant-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.variant-choice-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.variant-choice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border: 1px solid #e5eaf2;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease;
+}
+.variant-choice:hover { background: #f2f6ff; border-color: #b9cdf8; }
+.variant-choice input { width: 17px; height: 17px; flex: 0 0 auto; accent-color: #2563eb; }
+.variant-choice span { display: grid; gap: 3px; min-width: 0; }
+.variant-choice small { color: #64748b; line-height: 1.4; overflow-wrap: anywhere; }
+.variant-group-card .order-line-card {
+  background: #fff;
+  box-shadow: none;
+}
+.order-line-card input[readonly] {
+  background: #f8fafc;
+  color: #475569;
+  cursor: default;
+}
+@media (max-width: 640px) {
+  .variant-group-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .variant-choice { align-items: flex-start; }
+}
