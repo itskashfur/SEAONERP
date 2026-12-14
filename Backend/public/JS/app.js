@@ -913,25 +913,93 @@ function editProduct(id) {
 
   function renderOrderForm() {
     const host = $("#orderFormHost");
-    const products = (state.products || []).filter(p => p.is_active !== false).sort((a,b) => a.name.localeCompare(b.name));
+    const products = (state.products || [])
+      .filter(p => p.is_active !== false)
+      .sort((a, b) => a.name.localeCompare(b.name) || String(a.sku || "").localeCompare(String(b.sku || "")));
+    const groups = [...products.reduce((map, product) => {
+      const key = String(product.name || "").trim().toLowerCase();
+      if (!map.has(key)) map.set(key, { key, name: product.name, variants: [] });
+      map.get(key).variants.push(product);
+      return map;
+    }, new Map()).values()];
     let activeMode = "local";
-    let selected = new Set();
+    const selected = new Set();       // Product IDs: each ID is one inventory variant.
+    const expandedGroups = new Set(); // Product-name groups opened by the user.
     let lastCreated = "";
 
     const option = value => `<option value="${esc(value || "")}">${esc(value || "Not specified")}</option>`;
+    const variantLabel = p => [
+      p.color || "Colour —",
+      p.size ? `Size ${p.size}` : "Size —",
+      p.thickness ? `Thickness ${p.thickness}` : "Thickness —",
+      p.liner_type || "Liner —",
+      p.unit || "Unit —",
+      p.sku || "No SKU"
+    ].join(" · ");
+
     function productCard(p) {
       return `<section class="card order-line-card" data-order-line="${p.id}" style="margin-top:12px;padding:14px">
         <div class="section-head"><strong>${esc(p.name)}</strong><span class="muted">${esc(p.sku || "")}</span></div>
         <div class="form-grid">
           <div class="field"><label>Quantity</label><input type="number" min="0.0001" step="any" name="quantity_${p.id}" value="1" required></div>
-          <div class="field"><label>Unit</label><select name="unit_${p.id}" disabled>${option(p.unit)}</select></div>
-          <div class="field"><label>Color</label><select name="color_${p.id}" disabled>${option(p.color)}</select></div>
-          <div class="field"><label>Size</label><select name="size_${p.id}" disabled>${option(p.size)}</select></div>
+          <div class="field"><label>Unit</label><input value="${esc(p.unit || "pcs")}" readonly aria-readonly="true"></div>
+          <div class="field"><label>Colour</label><input value="${esc(p.color || "—")}" readonly aria-readonly="true"></div>
+          <div class="field"><label>Size</label><input value="${esc(p.size || "—")}" readonly aria-readonly="true"></div>
           <div class="field"><label>Priority</label><select name="priority_${p.id}"><option value="high">High</option><option value="normal" selected>Normal</option><option value="low">Low</option></select></div>
-          <div class="field"><label>Liner</label><select name="liner_${p.id}" disabled>${option(p.liner_type)}</select></div>
+          <div class="field"><label>Liner</label><input value="${esc(p.liner_type || "General")}" readonly aria-readonly="true"></div>
+          <div class="field"><label>Thickness</label><input value="${esc(p.thickness ?? "—")}" readonly aria-readonly="true"></div>
         </div>
       </section>`;
     }
+
+    function renderVariantCards() {
+      const area = host.querySelector("#orderLineItems");
+      if (!area) return;
+      area.innerHTML = groups
+        .filter(group => expandedGroups.has(group.key))
+        .map(group => `<section class="card variant-group-card" data-variant-group="${esc(group.key)}">
+          <div class="variant-group-heading">
+            <strong>${esc(group.name)}</strong>
+            <span class="muted">${group.variants.length} inventory variant(s)</span>
+          </div>
+          <div class="variant-choice-list">
+            ${group.variants.map(p => `<label class="variant-choice">
+              <input type="checkbox" data-variant-pick="${p.id}" ${selected.has(String(p.id)) ? "checked" : ""}>
+              <span><strong>${esc(p.sku || `Variant ${p.id}`)}</strong><small>${esc(variantLabel(p))}</small></span>
+            </label>`).join("")}
+          </div>
+          ${group.variants.filter(p => selected.has(String(p.id))).map(productCard).join("")}
+        </section>`).join("");
+
+      area.querySelectorAll("[data-variant-pick]").forEach(box => {
+        box.onchange = () => {
+          const id = String(box.dataset.variantPick);
+          if (box.checked) selected.add(id); else selected.delete(id);
+          updateProductSummary();
+          renderVariantCards();
+          updateSubmitState();
+        };
+      });
+    }
+
+    function updateProductSummary() {
+      const count = selected.size;
+      const summary = host.querySelector(".product-dropdown-summary");
+      if (summary) summary.textContent = count ? `${count} variant(s) selected` : "Select product names";
+      groups.forEach(group => {
+        const box = host.querySelector(`[data-product-group="${CSS.escape(group.key)}"]`);
+        if (box) {
+          box.checked = group.variants.some(p => selected.has(String(p.id)));
+          box.indeterminate = box.checked && !group.variants.every(p => selected.has(String(p.id)));
+        }
+      });
+    }
+
+    function updateSubmitState() {
+      const button = host.querySelector("#createOrderButton");
+      if (button) button.disabled = selected.size === 0;
+    }
+
     function render() {
       const emailMode = activeMode === "outer";
       host.innerHTML = `
@@ -946,26 +1014,33 @@ function editProduct(id) {
             ${emailMode ? `<div class="field"><label>Customer Email</label><input type="email" name="customer_email" placeholder="customer@example.com"></div>
               <div class="field full"><label>CC Emails</label><textarea name="vendor_emails" rows="3" placeholder="accounts@example.com, manager@example.com"></textarea><small class="muted">Separate multiple addresses with commas, semicolons or new lines.</small></div>
               <div class="field"><label>Vendor WhatsApp</label><input name="vendor_whatsapp" type="tel" placeholder="+919876543210"></div>` : ""}
-            <div class="field full"><label>Product Name <span class="muted">(select one or more products)</span></label>
+            <div class="field full"><label>Product Name <span class="muted">(select product names, then choose inventory variants)</span></label>
               <div class="product-dropdown" data-product-dropdown>
                 <button type="button" class="product-dropdown-trigger" aria-expanded="false" aria-controls="orderProductOptions">
-                  <span class="product-dropdown-summary">${selected.size ? `${selected.size} product(s) selected` : "Select products"}</span>
+                  <span class="product-dropdown-summary">Select product names</span>
                   <span class="product-dropdown-chevron" aria-hidden="true">⌄</span>
                 </button>
                 <div class="product-dropdown-panel" id="orderProductOptions" hidden>
                   <div class="product-dropdown-list">
-                    ${products.length ? products.map(p => `<label class="product-dropdown-option"><input type="checkbox" data-product-pick="${p.id}" ${selected.has(String(p.id)) ? "checked" : ""}> <span class="product-option-copy"><strong>${esc(p.name)}</strong><small>${esc(p.sku || "No product code")}</small></span></label>`).join("") : `<span class="muted">No active Inventory/BOM products found.</span>`}
+                    ${groups.length ? groups.map(group => `<label class="product-dropdown-option">
+                      <input type="checkbox" data-product-group="${esc(group.key)}" ${expandedGroups.has(group.key) ? "checked" : ""}>
+                      <span class="product-option-copy"><strong>${esc(group.name)}</strong><small>${group.variants.length} inventory variant(s)</small></span>
+                    </label>`).join("") : `<span class="muted">No active Inventory/BOM products found.</span>`}
                   </div>
                 </div>
               </div>
             </div>
           </div>
-          <div id="orderLineItems">${products.filter(p => selected.has(String(p.id))).map(productCard).join("")}</div>
+          <div id="orderLineItems"></div>
           <div class="field" style="margin-top:14px"><label>Notes</label><textarea name="notes" rows="3" placeholder="Add order notes"></textarea></div>
-          <div class="field" style="margin-top:14px"><button class="btn primary" type="submit" id="createOrderButton" ${selected.size ? "" : "disabled"}>Create Order</button></div>
+          <div class="field" style="margin-top:14px"><button class="btn primary" type="submit" id="createOrderButton" disabled>Create Order</button></div>
         </form>`;
 
-      host.querySelectorAll("[data-order-mode]").forEach(btn => btn.onclick = () => { activeMode = btn.dataset.orderMode; render(); });
+      host.querySelectorAll("[data-order-mode]").forEach(btn => btn.onclick = () => {
+        activeMode = btn.dataset.orderMode;
+        render();
+      });
+
       const dropdown = host.querySelector("[data-product-dropdown]");
       const dropdownTrigger = dropdown.querySelector(".product-dropdown-trigger");
       const dropdownPanel = dropdown.querySelector(".product-dropdown-panel");
@@ -975,16 +1050,23 @@ function editProduct(id) {
         dropdownPanel.hidden = isOpen;
         dropdown.classList.toggle("is-open", !isOpen);
       };
-      host.querySelectorAll("[data-product-pick]").forEach(box => box.onchange = () => {
-        const id = String(box.dataset.productPick);
-        if (box.checked) selected.add(id); else selected.delete(id);
-        const product = products.find(p => String(p.id) === id);
-        const area = host.querySelector("#orderLineItems");
-        if (box.checked) area.insertAdjacentHTML("beforeend", productCard(product));
-        else area.querySelector(`[data-order-line="${id}"]`)?.remove();
-        host.querySelector(".product-dropdown-summary").textContent = selected.size ? `${selected.size} product(s) selected` : "Select products";
-        host.querySelector("#createOrderButton").disabled = selected.size === 0;
+
+      host.querySelectorAll("[data-product-group]").forEach(box => {
+        box.onchange = () => {
+          const group = groups.find(item => item.key === box.dataset.productGroup);
+          if (!group) return;
+          if (box.checked) {
+            expandedGroups.add(group.key);
+          } else {
+            expandedGroups.delete(group.key);
+            group.variants.forEach(p => selected.delete(String(p.id)));
+          }
+          updateProductSummary();
+          renderVariantCards();
+          updateSubmitState();
+        };
       });
+
       if (!host.dataset.productDropdownOutsideBound) {
         host.addEventListener("click", event => {
           const picker = host.querySelector("[data-product-dropdown]");
@@ -1001,37 +1083,69 @@ function editProduct(id) {
         host.dataset.productDropdownOutsideBound = "true";
       }
 
+      renderVariantCards();
+      updateProductSummary();
+      updateSubmitState();
+
       host.querySelector("#orderForm").onsubmit = async e => {
         e.preventDefault();
         const form = e.currentTarget;
         const fd = new FormData(form);
         const customer = String(fd.get("customer_name") || "").trim();
         const lineItems = [...selected].map(id => {
-          const p = products.find(item => String(item.id) === id);
-          return { product:p, quantity:Number(fd.get(`quantity_${id}`)), unit:p.unit, color:p.color || "", size:p.size || "", priority:fd.get(`priority_${id}`) || "normal", liner_type:p.liner_type || "" };
+          const product = products.find(item => String(item.id) === id);
+          return {
+            product,
+            quantity: Number(fd.get(`quantity_${id}`)),
+            priority: fd.get(`priority_${id}`) || "normal"
+          };
         });
-        if (!customer || !lineItems.length || lineItems.some(x => !Number.isFinite(x.quantity) || x.quantity <= 0)) { toast("Enter customer name and a valid quantity for every selected product.", "error"); return; }
-        const submit = form.querySelector("#createOrderButton"); submit.disabled = true; submit.textContent = "Creating Orders…";
-        const shared = { customer_name:customer, customer_email:emailMode ? String(fd.get("customer_email") || "").trim() : "", vendor_emails:emailMode ? String(fd.get("vendor_emails") || "").split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean) : [], vendor_whatsapp:emailMode ? String(fd.get("vendor_whatsapp") || "").trim() : "", notes:String(fd.get("notes") || "") };
+        if (!customer || !lineItems.length || lineItems.some(x => !x.product || !Number.isFinite(x.quantity) || x.quantity <= 0)) {
+          toast("Enter customer name and a valid quantity for every selected variant.", "error");
+          return;
+        }
+
+        const submit = form.querySelector("#createOrderButton");
+        submit.disabled = true;
+        submit.textContent = "Creating Orders…";
+        const shared = {
+          customer_name: customer,
+          customer_email: emailMode ? String(fd.get("customer_email") || "").trim() : "",
+          vendor_emails: emailMode ? String(fd.get("vendor_emails") || "").split(/[\s,;]+/).map(x => x.trim()).filter(Boolean) : [],
+          vendor_whatsapp: emailMode ? String(fd.get("vendor_whatsapp") || "").trim() : "",
+          notes: String(fd.get("notes") || "")
+        };
         shared.vendor_email = shared.vendor_emails[0] || "";
         const created = [];
         try {
           for (const line of lineItems) {
             const orderType = line.product.product_type === "finished" ? "finished" : "semi-finished";
             const check = await API.orders.availability(line.product.id, line.quantity, orderType);
-            if (!check.available) throw new Error(`${line.product.name}: ${check.message || "Insufficient availability."}`);
-            const result = await API.orders.create({ ...shared, product:Number(line.product.id), quantity:line.quantity, order_type:orderType, priority:line.priority });
-            created.push(result.order_number || line.product.name);
+            if (!check.available) throw new Error(`${line.product.name} (${line.product.sku}): ${check.message || "Insufficient availability."}`);
+            const result = await API.orders.create({
+              ...shared,
+              product: Number(line.product.id),
+              quantity: line.quantity,
+              order_type: orderType,
+              priority: line.priority
+            });
+            created.push(`${line.product.name} (${line.product.sku || line.product.id})`);
           }
-          lastCreated = `${created.length} order line(s) created successfully: ${created.join(", ")}. Each selected product is recorded as an individual order.`;
-          selected.clear(); render(); toast("Order(s) created successfully.");
+          lastCreated = `${created.length} order line(s) created successfully: ${created.join(", ")}.`;
+          selected.clear();
+          expandedGroups.clear();
+          render();
+          toast("Order(s) created successfully.");
           if (emailMode) await loadPage("production");
-        } catch (error) { toast(error.message || "Unable to create order.", "error"); submit.disabled = false; submit.textContent = "Create Order"; }
+        } catch (error) {
+          toast(error.message || "Unable to create order.", "error");
+          submit.disabled = false;
+          submit.textContent = "Create Order";
+        }
       };
     }
     render();
   }
-
 
   function renderReceivedOrders(){
     const canAccept = can("orders.approve") || can("*");
