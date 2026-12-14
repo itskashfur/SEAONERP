@@ -1039,19 +1039,33 @@ function editProduct(id) {
     const pending = allOrders.filter(o => o.status === "pending-acceptance");
     const accepted = allOrders.filter(o => o.received_status === "accepted" && o.status !== "pending-acceptance");
     const rejected = allOrders.filter(o => o.received_status === "rejected" || o.status === "rejected");
-    const detailsRow = o => `<tr class="order-product-details hidden" id="received-order-details-${o.id}"><td colspan="7"><div class="inline-product-details"><strong>Product Details</strong><span>Unit: ${esc(o.unit || "—")}</span><span>Colour: ${esc(o.color || "—")}</span><span>Size: ${esc(o.size || "—")}</span><span>Thickness: ${esc(o.thickness ?? "—")}</span><span>Liner Type: ${esc(o.liner_type || "—")}</span><span>Note: ${esc(o.notes || "—")}</span>${o.rejection_reason ? `<span>Reason: ${esc(o.rejection_reason)}</span>` : ""}</div></td></tr>`;
+    // Product attributes come from the same Product record used by Create Order and Live Order.
+    // Render them directly in the Received Orders row so the product information is immediately visible.
+    const productCell = o => {
+      const tags = [
+        o.color || o.colour,
+        o.liner_type,
+        o.size,
+        o.thickness,
+        o.unit
+      ].filter(value => value !== null && value !== undefined && String(value).trim() !== "")
+        .map(value => `<span class="received-product-tag">${esc(value)}</span>`).join("");
+      return `<div class="received-product-card">
+        <strong class="received-product-name">${esc(o.product_name || "—")}</strong>
+        <div class="received-product-tags">${tags || '<span class="received-product-tag">Product details unavailable</span>'}</div>
+      </div>`;
+    };
     const rows = (items, mode) => items.length ? items.map(o => `<tr>
-      <td>${date(o.created_at)}</td><td><button class="btn small order-number-button" data-received-order-details="${o.id}" data-short-label="${esc(String(o.order_number || "").slice(-4))}">${esc(String(o.order_number || "").slice(-4))}</button></td>
-      <td>${esc(o.product_name || "—")}</td><td>${num(o.quantity,4)} ${esc(o.unit || "")}</td><td>${badge(String(o.priority || "normal").toUpperCase())}</td>
+      <td>${date(o.created_at)}</td><td><span class="received-order-number-text">${esc(String(o.order_number || "").slice(-4))}</span></td>
+      <td class="received-product-cell">${productCell(o)}</td><td>${num(o.quantity,4)} ${esc(o.unit || "")}</td><td>${badge(String(o.priority || "normal").toUpperCase())}</td>
       <td>${badge(mode === "rejected" ? "Rejected" : mode === "accepted" ? "Accepted" : "Pending")}</td>
       <td>${mode === "pending" && canAccept ? `<div class="action-buttons"><button class="btn primary small" data-accept-order="${o.id}">Accept</button><button class="btn danger small" data-reject-order="${o.id}">Reject</button></div>` : "—"}</td>
-      </tr>${detailsRow(o)}`).join("") : `<tr><td colspan="7">${empty(mode === "pending" ? "No new received orders." : `No ${mode} orders yet.`)}</td></tr>`;
+      </tr>`).join("") : `<tr><td colspan="7">${empty(mode === "pending" ? "No new received orders." : `No ${mode} orders yet.`)}</td></tr>`;
     pageEl.innerHTML = `<section class="card"><div class="section-head"><div><h2>Received Orders</h2><p class="muted">Accept incoming orders or reject them with a reason.</p></div></div>
       <div class="tabs received-tabs"><button class="tab active" data-received-tab="pending">Received Orders (${pending.length})</button><button class="tab" data-received-tab="accepted">Accepted Orders (${accepted.length})</button><button class="tab" data-received-tab="rejected">Rejected History (${rejected.length})</button></div>
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedRows">${rows(pending,"pending")}</tbody></table></div></section>`;
     const renderTab = mode => { const list = mode === "accepted" ? accepted : mode === "rejected" ? rejected : pending; $("#receivedRows").innerHTML = rows(list,mode); pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.classList.toggle("active",b.dataset.receivedTab===mode)); bindRows(); };
     const bindRows = () => {
-      pageEl.querySelectorAll("[data-received-order-details]").forEach(b=>b.onclick=()=>document.getElementById(`received-order-details-${b.dataset.receivedOrderDetails}`)?.classList.toggle("hidden"));
       pageEl.querySelectorAll("[data-accept-order]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await API.orders.accept(b.dataset.acceptOrder);toast("Order accepted and moved to Live Order.");await loadPage("production");}catch(e){toast(e.message,"error");b.disabled=false;}});
       pageEl.querySelectorAll("[data-reject-order]").forEach(b=>b.onclick=async()=>{const reason=prompt("Enter the reason for rejecting this order:");if(reason===null)return;if(!reason.trim()){toast("Rejection reason is required.","error");return;}b.disabled=true;try{await API.orders.reject(b.dataset.rejectOrder,reason.trim());toast("Order rejected and saved in history.");await loadPage("production");}catch(e){toast(e.message,"error");b.disabled=false;}});
     };
