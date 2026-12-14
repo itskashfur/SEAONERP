@@ -379,7 +379,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
     const draw=()=>{
       const q=( $("#invSearch")?.value||"").toLowerCase(), low=$("#invFilter")?.value==="low";
       const rows=state.inventory.filter(i=>(!q||`${i.product_name}`.toLowerCase().includes(q))&&(!low||Number(i.quantity)<=Number(i.minimum_stock)));
-      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>`<tr><td><strong>${esc(i.product_name)}</strong></td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`).join(""):`<tr><td colspan="6">${empty()}</td></tr>`;
+      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>{const details=[i.color&&`Colour: ${i.color}`,i.size&&`Size: ${i.size}`,i.thickness!==null&&i.thickness!==undefined&&i.thickness!==""&&`Thickness: ${i.thickness}`,i.liner_type&&`Liner: ${i.liner_type}`].filter(Boolean);return `<tr><td><strong>${esc(i.product_name)}</strong><div class="muted inventory-product-details">${details.length?details.map(value=>`<span>${esc(value)}</span>`).join(" · "):`SKU: ${esc(i.sku||"—")}`}</div></td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`}).join(""):`<tr><td colspan="6">${empty()}</td></tr>`;
       $("#inventoryRows").querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));
       $("#inventoryRows").querySelectorAll("[data-edit-product]").forEach(b=>b.onclick=()=>editProduct(b.dataset.editProduct));
       $("#inventoryRows").querySelectorAll("[data-delete-product]").forEach(b=>b.onclick=()=>deleteProduct(b.dataset.deleteProduct));
@@ -455,13 +455,12 @@ function productFormMarkup(product = {}) {
         <select name="product_type" id="productType" required>
           <option value="">Select Type</option>
           <option value="raw-material">Raw Material</option>
-          <option value="component">Semi Finished Product</option>
           <option value="finished">Finished Product</option>
         </select>
       </div>
 
       <div class="field">
-        <label>Available Quantity</label>
+        <label>Add Quantity</label>
         <input
           type="number"
           name="quantity"
@@ -477,7 +476,7 @@ function productFormMarkup(product = {}) {
         <label>Unit</label>
         <select name="unit" required>
           <option value="">Select unit</option>
-          ${["pcs", "kg", "g", "m", "cm", "roll", "boxes"].map(unit => `
+          ${["pcs", "NOS", "kg", "g", "m", "cm", "roll", "boxes"].map(unit => `
             <option value="${unit}"
               ${product.unit === unit ? "selected" : ""}>
               ${unit}
@@ -499,10 +498,10 @@ function productFormMarkup(product = {}) {
       </div>
 
       <div class="field">
-        <label>Liner Type <span class="required">*</span></label>
+        <label>Liner Type <span class="muted">(Optional)</span></label>
         <input type="text" name="liner_type" maxlength="120"
-          placeholder="Enter liner type (e.g. ABC abc)"
-          value="${esc(product.liner_type || "")}" required>
+          placeholder="Enter liner type (optional)"
+          value="${esc(product.liner_type || "")}">
       </div>
 
       <input type="hidden" name="location" value="${esc(product.location || "")}">
