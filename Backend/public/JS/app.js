@@ -498,9 +498,9 @@ function productFormMarkup(product = {}) {
       </div>
 
       <div class="field">
-        <label>Liner Type <span class="muted">(Optional)</span></label>
+        <label>Liner Type <span class="muted"></span></label>
         <input type="text" name="liner_type" maxlength="120"
-          placeholder="Enter liner type (optional)"
+          placeholder="Enter liner type"
           value="${esc(product.liner_type || "")}">
       </div>
 
