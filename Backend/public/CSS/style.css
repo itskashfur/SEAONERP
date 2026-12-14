@@ -3308,3 +3308,24 @@ body:has(#adminNav) .sidebar-bottom {
   .order-list-section .table-wrap { overflow-x:auto; }
   .order-list-section .live-orders-table { min-width:850px; }
 }
+
+
+/* Received Orders: product presentation aligned with the Packed List reference. */
+.received-order-number-text {
+  display:inline; padding:0; margin:0; border:0; border-radius:0;
+  background:transparent; color:#1f2937; font:inherit; font-size:14px;
+  font-weight:700; letter-spacing:.04em; box-shadow:none; white-space:nowrap;
+}
+.received-product-cell { min-width:250px; }
+.received-product-card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:190px; padding:3px 0; }
+.received-product-name { color:#1f2937; font-size:14px; font-weight:750; line-height:1.35; }
+.received-product-tags { display:flex; flex-wrap:wrap; align-items:center; gap:5px 6px; }
+.received-product-tag {
+  display:inline-flex; align-items:center; min-height:23px; padding:2px 9px;
+  border-radius:6px; background:#eef3ff; color:#34466f;
+  font-size:12px; font-weight:600; line-height:1.35; white-space:nowrap;
+}
+@media (max-width:760px) {
+  .received-product-cell { min-width:230px; }
+  .received-product-card { min-width:210px; }
+}
