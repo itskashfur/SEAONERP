@@ -134,6 +134,12 @@ const API = {
     list: () => API.request("/orders/"),
     create: (data) => API.request("/orders/", { method: "POST", body: JSON.stringify(data) }),
     accept: (id) => API.request(`/orders/${id}/accept/`, { method: "POST" }),
+    // Reject a received order and persist the supplied reason.
+    reject: (id, reason) =>
+      API.request(`/orders/${id}/reject/`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }),
     hold: (id) => API.request(`/orders/${id}/hold/`, { method: "POST" }),
     release: (id) => API.request(`/orders/${id}/release/`, { method: "POST" }),
     availability: (product, quantity, orderType) => API.request(`/orders/availability/?product=${encodeURIComponent(product)}&quantity=${encodeURIComponent(quantity)}&order_type=${encodeURIComponent(orderType)}`),
