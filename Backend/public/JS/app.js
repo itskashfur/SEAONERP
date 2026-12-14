@@ -1236,12 +1236,44 @@ function editProduct(id) {
     };
     $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
     $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return `<tr><td>${esc(o.order_number)}</td><td>${esc(o.product_name)}</td><td>${fmt(qtyByOrder.get(id))} ${esc(o.unit||"")}</td><td>${esc(String(o.priority||"normal").toUpperCase())}</td></tr>`;});const w=window.open("","_blank","width=900,height=800");if(!w){toast("Allow pop-ups to show the challan.","warning");return;}w.document.write(`<!doctype html><html><head><title>Delivery Challan Preview</title><style>body{font:14px Arial;padding:32px}h1{text-align:center}table{width:100%;border-collapse:collapse;margin-top:24px}td,th{border:1px solid #555;padding:12px;text-align:left}</style></head><body><h1>DELIVERY CHALLAN PREVIEW</h1><table><thead><tr><th>Order</th><th>Product</th><th>Quantity</th><th>Priority</th></tr></thead><tbody>${rows.join("")}</tbody></table></body></html>`);w.document.close();};
-    $("#dc-print").onclick=async()=>{
-      const ids=[...selected.keys()];if(!ids.length)return;const btn=$("#dc-print");btn.disabled=true;
-      try{
-        for(const id of ids){const o=liveOrders.find(x=>String(x.id)===id);const draft=await API.deliveryChallans.create(Number(id));const documentData={recipient:o.customer_name||"",particulars:o.product_name||"",challan_date:new Date().toISOString().slice(0,10),notes:o.notes||"",company_name:"SEAON ADHESIVE TAPES PVT. LIMITED"};const saved=await API.deliveryChallans.save(draft.id,qtyByOrder.get(id),documentData,"print");printSnapshot(saved);}
-        toast("Selected delivery challan(s) printed and saved.");await loadPage("delivery-challan");
-      }catch(e){toast(e.message,"error");btn.disabled=false;}
+    $("#dc-print").onclick=()=>{
+      const ids=[...selected.keys()]; if(!ids.length)return;
+      const chosen=ids.map(id=>({id,order:liveOrders.find(o=>String(o.id)===id),quantity:qtyByOrder.get(id)})).filter(x=>x.order);
+      const first=chosen[0]?.order||{};
+      const dcNo=`DC-${new Date().toISOString().slice(0,10).replaceAll("-","")}-${String(Date.now()).slice(-5)}`;
+      const m=modal("Delivery Challan Details",`<form id="dc-document-form" class="form-grid">
+        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc(first.customer_name||"")}</textarea></div>
+        <div class="field"><label>D.C. No.</label><input name="dc_number" value="${esc(dcNo)}" required></div>
+        <div class="field"><label>Date</label><input type="date" name="challan_date" value="${new Date().toISOString().slice(0,10)}" required></div>
+        <div class="field"><label>GST No.</label><input name="gst_number" placeholder="Enter GST number"></div>
+        <div class="field"><label>Order No.</label><input name="order_number" value="${esc(first.order_number||"")}" required></div>
+        <div class="field full"><label>Selected Products & Quantity</label><div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Details</th><th>Quantity</th></tr></thead><tbody>${chosen.map(x=>`<tr><td>${esc(x.order.product_name||"—")}</td><td>${esc([x.order.color||x.order.colour,x.order.size,x.order.thickness,x.order.liner_type||x.order.liner].filter(Boolean).join(" · ")||"—")}</td><td>${fmt(x.quantity)} ${esc(x.order.unit||"")}</td></tr>`).join("")}</tbody></table></div></div>
+        <div class="field full"><label>Note</label><textarea name="notes" rows="3" placeholder="Add challan notes"></textarea></div>
+        <div class="field full"><label>Stock Transfer</label><input name="transfer_details" value="Stock Transfer From Factory to Warehouse"></div>
+        <div class="field full"><button class="btn primary" type="submit">Save & Print Challan (${chosen.length} products)</button></div>
+      </form>`);
+      m.querySelector("#dc-document-form").onsubmit=async e=>{
+        e.preventDefault();const form=e.currentTarget;const submit=form.querySelector('[type="submit"]');submit.disabled=true;
+        const fields=Object.fromEntries(new FormData(form));const printWindow=window.open("","_blank","width=1000,height=900");
+        if(!printWindow){submit.disabled=false;toast("Allow pop-ups to print the challan.","warning");return;}
+        try{
+          const savedRows=[];
+          for(const item of chosen){
+            const draft=await API.deliveryChallans.create(Number(item.id));
+            const documentData={...fields,company_name:"Seaon Adhesive Tapes Pvt. Limited.",factory_address:"Sy No: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad Dist, T.S., India.",office_address:"Plot No. 6-3-142, Behind Bharath Petrol Pump, Narsapur 'X' Road, Balanagar, Hyderabad - 500 037, T.S., India.",telephone:"9000212123",website:"www.seaontapes.com",product_name:item.order.product_name||"",priority:item.order.priority||"normal",unit:item.order.unit||"",product_details:{colour:item.order.color||item.order.colour||"",size:item.order.size||"",thickness:item.order.thickness||"",liner_type:item.order.liner_type||item.order.liner||""}};
+            const saved=await API.deliveryChallans.save(draft.id,item.quantity,documentData,"print");
+            savedRows.push({order:item.order,quantity:item.quantity,saved});
+          }
+          const escHtml=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+          const productRows=savedRows.map(x=>`<tr><td>${escHtml(x.order.product_name)}</td><td>${escHtml([x.order.color||x.order.colour,x.order.size,x.order.thickness,x.order.liner_type||x.order.liner].filter(Boolean).join(" · "))}</td><td>${escHtml(String(x.order.priority||"normal").toUpperCase())}</td><td>${escHtml(fmt(x.quantity))} ${escHtml(x.order.unit||"")}</td></tr>`).join("");
+          printWindow.document.write(`<!doctype html><html><head><title>Delivery Challan ${escHtml(fields.dc_number)}</title><style>
+            @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#111;margin:0}.sheet{min-height:270mm;border:2px solid #222;padding:12px;display:flex;flex-direction:column}.top{text-align:center;border-bottom:2px solid #222;padding-bottom:10px}.brand{display:inline-block;background:#111;color:#fff;font-weight:800;font-size:25px;padding:5px 14px;margin-bottom:6px}.top h2{font-size:19px;margin:4px}.top p{margin:3px;font-size:11px}.title{font-size:21px;font-weight:800;text-decoration:underline;margin:8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;padding:12px 4px;border-bottom:1px solid #333}.meta div{min-height:18px}.meta b{display:inline-block;min-width:95px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #333;padding:9px;text-align:left}th{background:#f0f0f0}.note{padding:12px 4px;white-space:pre-wrap}.spacer{flex:1}.footer{border-top:1px solid #333;padding-top:10px;font-weight:600}.gst{margin:4px 0 18px}.sign{display:flex;justify-content:space-between;margin-top:45px}.sign div{width:38%;border-top:1px solid #333;padding-top:6px;text-align:center}.small{font-size:10px;font-weight:normal}
+            </style></head><body><div class="sheet"><header class="top"><div class="brand">SEAON</div><div class="small">The Intelligent Choice</div><div class="title">DELIVERY CHALLAN</div><h2>Seaon Adhesive Tapes Pvt. Limited.</h2><p>(Manufacturer &amp; Exporter of Tapes &amp; Insulations)</p><p><b>Factory:</b> ${escHtml("Sy No: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad Dist, T.S. India.")}</p><p><b>Office &amp; Warehouse:</b> ${escHtml("Plot No. 6-3-142, Behind Bharath Petrol Pump, Narsapur 'X' Road, Balanagar, Hyderabad - 500 037, T.S. India.")}</p><p>Tel: 9000212123 &nbsp; | &nbsp; Web: www.seaontapes.com</p></header>
+            <section class="meta"><div><b>To:</b> ${escHtml(fields.recipient)}</div><div><b>D.C. No.:</b> ${escHtml(fields.dc_number)}</div><div><b>Date:</b> ${escHtml(fields.challan_date)}</div><div><b>GST No.:</b> ${escHtml(fields.gst_number)}</div><div><b>Order No.:</b> ${escHtml(fields.order_number)}</div><div><b>Dated:</b> __________________</div></section>
+            <table><thead><tr><th style="width:7%">Sl. No.</th><th>Particulars</th><th>Priority</th><th style="width:22%">Quantity</th></tr></thead><tbody>${productRows}</tbody></table><div class="note"><b>Note:</b> ${escHtml(fields.notes||"")}</div><div class="spacer"></div><footer class="footer">${escHtml(fields.transfer_details)}<div class="gst">Our GST No.: __________________</div><div class="small">1) Received the above mentioned goods in good quality &amp; accurate quantity as mentioned above.<br>2) Once material is sold &amp; delivered will not be taken back or exchanged.<br>3) Please return the copy duly signed &amp; stamped.</div><div class="sign"><div>Receiver's Signature<br><span class="small">(Rubber Stamp Requested)</span></div><div>Authorised Signature<br><span class="small">(Store Manager / Stamp)</span></div></div></footer></div><script>window.onload=()=>window.print();</script></body></html>`);
+          printWindow.document.close();m.remove();toast("Delivery challan saved and prepared for printing.");await loadPage("delivery-challan");
+        }catch(err){printWindow.close();submit.disabled=false;toast(err.message||"Could not save delivery challan.","error");}
+      };
     };
     document.querySelectorAll("[data-dc-tab]").forEach(b=>b.onclick=()=>{activeTab=b.dataset.dcTab;document.querySelectorAll("[data-dc-tab]").forEach(x=>x.classList.toggle("active",x===b));$("#dc-live-panel").hidden=activeTab!=="live";$("#dc-saved-panel").hidden=activeTab!=="saved";});
     renderLive();renderSaved();
