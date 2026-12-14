@@ -45,7 +45,7 @@ class UserSerializer(serializers.Serializer):
 
 class ProductSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     non_negative_fields = ("minimum_stock", "thickness")
-    liner_type = serializers.CharField(required=True, allow_blank=False, max_length=120)
+    liner_type = serializers.CharField(required=False, allow_blank=True, max_length=120)
 
     quantity=serializers.SerializerMethodField()
     class Meta: model=Product; fields="__all__"
@@ -57,9 +57,13 @@ class InventorySerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     minimum_stock=serializers.DecimalField(source="product.minimum_stock",max_digits=14,decimal_places=2,read_only=True)
     unit=serializers.CharField(source="product.unit",read_only=True)
     location=serializers.CharField(source="product.location",read_only=True)
+    color=serializers.CharField(source="product.color",read_only=True)
+    size=serializers.CharField(source="product.size",read_only=True)
+    thickness=serializers.DecimalField(source="product.thickness",max_digits=10,decimal_places=4,read_only=True,allow_null=True)
+    liner_type=serializers.CharField(source="product.liner_type",read_only=True)
     class Meta:
         model=Inventory
-        fields=["id","product","product_name","sku","quantity","minimum_stock","unit","location","average_cost","updated_at"]
+        fields=["id","product","product_name","sku","quantity","minimum_stock","unit","location","color","size","thickness","liner_type","average_cost","updated_at"]
 class OrderSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     non_negative_fields = ("quantity",)
     positive_fields = ("quantity",)
