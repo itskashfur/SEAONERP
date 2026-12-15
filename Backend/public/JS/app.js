@@ -379,7 +379,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
     const draw=()=>{
       const q=( $("#invSearch")?.value||"").toLowerCase(), low=$("#invFilter")?.value==="low";
       const rows=state.inventory.filter(i=>(!q||`${i.product_name}`.toLowerCase().includes(q))&&(!low||Number(i.quantity)<=Number(i.minimum_stock)));
-      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>{const details=[i.color&&`Colour: ${i.color}`,i.size&&`Size: ${i.size}`,i.thickness!==null&&i.thickness!==undefined&&i.thickness!==""&&`Thickness: ${i.thickness}`,i.liner_type&&`Liner: ${i.liner_type}`].filter(Boolean);return `<tr><td><div class="inline-product-details"><strong>${esc(i.product_name)}</strong>${details.map(value=>`<span>${esc(value)}</span>`).join("")}</div></td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`}).join(""):`<tr><td colspan="6">${empty()}</td></tr>`;
+      $("#inventoryRows").innerHTML=rows.length?rows.map(i=>{const details=[i.color&&`Colour: ${i.color}`,i.size&&`Size: ${i.size}`,i.thickness!==null&&i.thickness!==undefined&&i.thickness!==""&&`Thickness: ${i.thickness}`,i.liner_type&&`Liner: ${i.liner_type}`].filter(Boolean);return `<tr><td>${productDisplay(i)}</td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td><td><div class="actions"><button class="btn small" data-adjust="${i.product}">Adjust</button><button class="btn small" data-edit-product="${i.product}">Edit</button><button class="btn small danger" data-delete-product="${i.product}">Delete</button></div></td></tr>`}).join(""):`<tr><td colspan="6">${empty()}</td></tr>`;
       $("#inventoryRows").querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));
       $("#inventoryRows").querySelectorAll("[data-edit-product]").forEach(b=>b.onclick=()=>editProduct(b.dataset.editProduct));
       $("#inventoryRows").querySelectorAll("[data-delete-product]").forEach(b=>b.onclick=()=>deleteProduct(b.dataset.deleteProduct));
@@ -498,9 +498,9 @@ function productFormMarkup(product = {}) {
       </div>
 
       <div class="field">
-        <label>Liner Type <span class="muted"></span></label>
+        <label>Liner Type <span class="muted">(Optional)</span></label>
         <input type="text" name="liner_type" maxlength="120"
-          placeholder="Enter liner type"
+          placeholder="Enter liner type (optional)"
           value="${esc(product.liner_type || "")}">
       </div>
 
@@ -828,16 +828,7 @@ function editProduct(id) {
                     rawType === "readymade" ? "Finished" :
                     o.order_type || "—";
 
-                const productDetails = `
-                    <div class="live-order-product-details" aria-label="Product details">
-                        <span class="live-order-detail-value"><strong>${num(o.quantity, 4)} ${esc(o.unit || "pcs")}</strong></span>
-                        <span class="live-order-detail-value"><strong>${esc(o.color || o.colour || "—")}</strong></span>
-                        <span class="live-order-detail-value"><strong>${esc(o.size || "—")}</strong></span>
-                        <span class="live-order-detail-value"><strong>${esc(o.thickness ?? "—")}</strong></span>
-                        <span class="live-order-detail-value"><strong>${esc(o.liner_type || o.liner || "General")}</strong></span>
-                        <span class="live-order-detail-note">Note: <strong>${esc(o.notes || "—")}</strong></span>
-                        ${String(o.priority || "").toLowerCase() === "high" ? '<span class="live-order-urgent">Urgently Required</span>' : ""}
-                    </div>`;
+                const productDetails = productDisplay(o);
 
                 return `
                     <tr>
@@ -947,8 +938,7 @@ function editProduct(id) {
 
         return `<section class="card order-line-card" data-order-line="${esc(group.key)}" style="margin-top:12px;padding:14px">
           <div class="section-head">
-            <strong>${esc(group.name)}</strong>
-            <span class="muted">${esc(product.sku || "")}</span>
+            ${productDisplay(product)}
           </div>
           <div class="form-grid">
             <div class="field">
@@ -1178,20 +1168,7 @@ function editProduct(id) {
     const rejected = allOrders.filter(o => o.received_status === "rejected" || o.status === "rejected");
     // Product attributes come from the same Product record used by Create Order and Live Order.
     // Render them directly in the Received Orders row so the product information is immediately visible.
-    const productCell = o => {
-      const tags = [
-        o.color || o.colour,
-        o.liner_type,
-        o.size,
-        o.thickness,
-        o.unit
-      ].filter(value => value !== null && value !== undefined && String(value).trim() !== "")
-        .map(value => `<span class="received-product-tag">${esc(value)}</span>`).join("");
-      return `<div class="received-product-card">
-        <strong class="received-product-name">${esc(o.product_name || "—")}</strong>
-        <div class="received-product-tags">${tags || '<span class="received-product-tag">Product details unavailable</span>'}</div>
-      </div>`;
-    };
+    const productCell = o => productDisplay(o);
     const rows = (items, mode) => items.length ? items.map(o => `<tr>
       <td>${date(o.created_at)}</td><td><span class="received-order-number-text">${esc(String(o.order_number || "").slice(-4))}</span></td>
       <td class="received-product-cell">${productCell(o)}</td><td>${num(o.quantity,4)} ${esc(o.unit || "")}</td><td>${badge(String(o.priority || "normal").toUpperCase())}</td>
@@ -1221,7 +1198,7 @@ function editProduct(id) {
     const fmt = n => Number(n || 0).toLocaleString(undefined,{maximumFractionDigits:4});
     const remaining = o => Math.max(0, Number(o.quantity||0)-Number(o.dispatched_quantity||0));
     const priorityBadge = p => `<span class="dc-priority ${esc(String(p||"normal").toLowerCase())}">${esc(String(p||"normal").toUpperCase())}</span>`;
-    const detailLine = o => `<div class="dc-details"><b>Product Details:</b><span>Unit: ${esc(o.unit||"—")}</span><span>Colour: ${esc(o.color||o.colour||"—")}</span><span>Size: ${esc(o.size||"—")}</span><span>Thickness: ${esc(o.thickness||"—")}</span><span>Liner Type: ${esc(o.liner_type||o.liner||"—")}</span><span>Note: ${esc(o.notes||"—")}</span></div>`;
+    const detailLine = o => o.notes ? `<div class="dc-details"><span>Note: ${esc(o.notes)}</span></div>` : "";
     pageEl.innerHTML = `
       <section class="card dc-shell">
         <div class="dc-tabs"><button class="dc-tab active" data-dc-tab="live">Live Delivery Challan</button><button class="dc-tab" data-dc-tab="saved">Saved Challan</button></div>
@@ -1237,7 +1214,7 @@ function editProduct(id) {
       body.innerHTML = liveOrders.length ? liveOrders.map(o => {
         const id=String(o.id), orderChecked=selectedOrders.has(id), checked=selected.has(id), qty=qtyByOrder.get(id)||Math.max(1,remaining(o));
         const max=remaining(o);
-        return `<tr class="dc-order-row"><td><input type="checkbox" data-dc-order="${id}" ${orderChecked?"checked":""}></td><td>${date(o.created_at)}</td><td><b>${esc(o.order_number||"—")}</b></td><td><label class="dc-product-choice"><input type="checkbox" data-dc-product="${id}" ${checked?"checked":""} ${orderChecked?"":"disabled"}> <b>${esc(o.product_name||"—")}</b></label>${detailLine(o)}</td><td>${badge(o.status||"Packed")}</td><td>${priorityBadge(o.priority)}</td><td><div class="dc-qty"><button data-dc-minus="${id}" ${!checked||qty<=1?"disabled":""}>−</button><b>${fmt(qty)}</b><button data-dc-plus="${id}" ${!checked||qty>=max?"disabled":""}>+</button></div><small class="muted">Remaining: ${fmt(max)} ${esc(o.unit||"")}</small></td></tr>`;
+        return `<tr class="dc-order-row"><td><input type="checkbox" data-dc-order="${id}" ${orderChecked?"checked":""}></td><td>${date(o.created_at)}</td><td><b>${esc(o.order_number||"—")}</b></td><td><label class="dc-product-choice"><input type="checkbox" data-dc-product="${id}" ${checked?"checked":""} ${orderChecked?"":"disabled"}> ${productDisplay(o)}</label>${detailLine(o)}</td><td>${badge(o.status||"Packed")}</td><td>${priorityBadge(o.priority)}</td><td><div class="dc-qty"><button data-dc-minus="${id}" ${!checked||qty<=1?"disabled":""}>−</button><b>${fmt(qty)}</b><button data-dc-plus="${id}" ${!checked||qty>=max?"disabled":""}>+</button></div><small class="muted">Remaining: ${fmt(max)} ${esc(o.unit||"")}</small></td></tr>`;
       }).join("") : `<tr><td colspan="7">${empty("No packed orders are currently available for dispatch.")}</td></tr>`;
       body.querySelectorAll("[data-dc-order]").forEach(el=>el.onchange=()=>{const id=el.dataset.dcOrder;if(el.checked){selectedOrders.add(id);}else{selectedOrders.delete(id);selected.delete(id);}renderLive();});
       body.querySelectorAll("[data-dc-product]").forEach(el=>el.onchange=()=>{const id=el.dataset.dcProduct;if(el.checked){selected.set(id,true);qtyByOrder.set(id,Math.max(1,remaining(liveOrders.find(o=>String(o.id)===id))));}else selected.delete(id);renderLive();});
@@ -1303,7 +1280,7 @@ function editProduct(id) {
   function renderProduction(){
     pageEl.innerHTML=`<div class="section-head"><div><h2>Production Queue</h2><p class="muted">Work orders, output and completion.</p></div><button class="btn primary" data-action="add">+ Start Production</button></div>
       <div class="search-toolbar"><input id="productionSearch" type="search" placeholder="Search job, product or operator..."></div>
-      <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Job</th><th>Product</th><th>Qty</th><th>Produced</th><th>Operator</th><th>Status</th><th>Action</th></tr></thead><tbody id="productionRows">${state.production.length?state.production.map(p=>`<tr><td>${esc(p.production_number)}</td><td>${esc(p.product_name)}</td><td>${num(p.quantity)}</td><td>${num(p.produced_quantity)}</td><td>${esc(p.assigned_to||"-")}</td><td>${badge(p.status)}</td><td>${p.status!=="completed"?`<button class="btn small" data-complete="${p.id}">Complete</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="6">${empty()}</td></tr>`}</tbody></table></div></div>`;
+      <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Job</th><th>Product</th><th>Qty</th><th>Produced</th><th>Operator</th><th>Status</th><th>Action</th></tr></thead><tbody id="productionRows">${state.production.length?state.production.map(p=>`<tr><td>${esc(p.production_number)}</td><td>${productDisplay(p)}</td><td>${num(p.quantity)}</td><td>${num(p.produced_quantity)}</td><td>${esc(p.assigned_to||"-")}</td><td>${badge(p.status)}</td><td>${p.status!=="completed"?`<button class="btn small" data-complete="${p.id}">Complete</button>`:"—"}</td></tr>`).join(""):`<tr><td colspan="6">${empty()}</td></tr>`}</tbody></table></div></div>`;
     bindTableSearch("productionSearch","productionRows");
     pageEl.querySelector('[data-action="add"]').onclick=addProduction;
     pageEl.querySelectorAll("[data-complete]").forEach(b=>b.onclick=async()=>{try{await API.production.complete(b.dataset.complete);toast("Production completed.");loadPage("production")}catch(e){toast(e.message,"error")}});
@@ -1325,7 +1302,7 @@ function editProduct(id) {
       <div class="alert info" style="margin-top:16px">BOM quantities are used for live material checks during order creation. Material stock is consumed atomically when a Semi-Finished order is accepted.</div>`;
     const selectProduct=$("#bomProduct");selectProduct.onchange=draw;
     function draw(){const id=selectProduct.value;if(!id){$("#bomContent").innerHTML=empty("Select a product above to view or edit its bill of materials.");return;}const rows=state.bom.filter(x=>String(x.product)===String(id));
-      $("#bomContent").innerHTML=`<div class="section-head"><div><h2>Material Requirements — ${esc(state.products.find(p=>String(p.id)===String(id))?.name||"")}</h2><p class="muted">Set the quantity of each component needed for one finished unit.</p></div><button class="btn primary" data-add-bom>+ Add Material</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Raw Material</th><th>Quantity per Unit</th><th>Unit</th><th>Actions</th></tr></thead><tbody>${rows.length?rows.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.component_name)}</td><td>${num(x.quantity_per_unit,4)}</td><td>${esc(x.unit)}</td><td><div class="actions"><button class="btn small" data-edit-bom="${x.id}">Edit</button><button class="btn small danger" data-delete-bom="${x.id}">Delete</button></div></td></tr>`).join(""):`<tr><td colspan="5">${empty("No BOM materials defined for this product yet.")}</td></tr>`}</tbody></table></div>`;
+      $("#bomContent").innerHTML=`<div class="section-head"><div><h2>Material Requirements — ${esc(state.products.find(p=>String(p.id)===String(id))?.name||"")}</h2><p class="muted">Set the quantity of each component needed for one finished unit.</p></div><button class="btn primary" data-add-bom>+ Add Material</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Raw Material</th><th>Quantity per Unit</th><th>Unit</th><th>Actions</th></tr></thead><tbody>${rows.length?rows.map((x,i)=>`<tr><td>${i+1}</td><td>${productDisplay(x)}</td><td>${num(x.quantity_per_unit,4)}</td><td>${esc(x.unit)}</td><td><div class="actions"><button class="btn small" data-edit-bom="${x.id}">Edit</button><button class="btn small danger" data-delete-bom="${x.id}">Delete</button></div></td></tr>`).join(""):`<tr><td colspan="5">${empty("No BOM materials defined for this product yet.")}</td></tr>`}</tbody></table></div>`;
       $("#bomContent [data-add-bom]").onclick=()=>addBOM(id);
       pageEl.querySelectorAll("#bomContent [data-delete-bom]").forEach(b=>b.onclick=async()=>{if(!confirm("Delete this BOM item?"))return;try{await API.bom.remove(b.dataset.deleteBom);state.bom=await API.bom.list();draw();toast("BOM item deleted.")}catch(e){toast(e.message,"error")}});
       pageEl.querySelectorAll("#bomContent [data-edit-bom]").forEach(b=>b.onclick=()=>editBOM(b.dataset.editBom));
@@ -1343,7 +1320,7 @@ function editProduct(id) {
   function renderWarehouse(){
     pageEl.innerHTML=`<div class="section-head"><div><h2>Warehouse</h2><p class="muted">Track inward, putaway, picking, packing and dispatch.</p></div><button class="btn primary" data-action="add">+ Record Movement</button></div>
     <div class="search-toolbar"><input id="warehouseSearch" type="search" placeholder="Search product, movement, reference or notes..."></div>
-    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Product</th><th>Movement</th><th>Qty</th><th>Reference</th><th>Notes</th></tr></thead><tbody id="warehouseRows">${state.warehouse.length?state.warehouse.map(x=>`<tr><td>${date(x.created_at)}</td><td>${esc(x.product_name)}</td><td>${badge(x.transaction_type)}</td><td>${num(x.quantity)}</td><td>${esc(x.reference)}</td><td>${esc(x.notes)}</td></tr>`).join(""):`<tr><td colspan="6">${empty()}</td></tr>`}</tbody></table></div></div>`;
+    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Product</th><th>Movement</th><th>Qty</th><th>Reference</th><th>Notes</th></tr></thead><tbody id="warehouseRows">${state.warehouse.length?state.warehouse.map(x=>`<tr><td>${date(x.created_at)}</td><td>${productDisplay(x)}</td><td>${badge(x.transaction_type)}</td><td>${num(x.quantity)}</td><td>${esc(x.reference)}</td><td>${esc(x.notes)}</td></tr>`).join(""):`<tr><td colspan="6">${empty()}</td></tr>`}</tbody></table></div></div>`;
     bindTableSearch("warehouseSearch","warehouseRows");
     pageEl.querySelector('[data-action="add"]').onclick=addWarehouse;
   }
@@ -1364,7 +1341,7 @@ function editProduct(id) {
     const labels={requested:"Return Created",received:"Return Accepted",inspection:"Mark Packed",repair:"Dispatched",replacement:"Delivered",redelivery:"Return Completed",closed:"Return Completed"};
     pageEl.innerHTML=`<div class="section-head"><div><h2>Returns</h2><p class="muted">Return Created → Return Accepted → Mark Packed → Dispatched → Delivered → Return Completed.</p></div><button class="btn primary" data-action="add">+ New Return</button></div>
     <div class="search-toolbar"><input id="returnsSearch" type="search" placeholder="Search order, product, reason or status..."></div>
-    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Product</th><th>Reason</th><th>Status</th><th>Mode</th><th>Action</th></tr></thead><tbody id="returnsRows">${state.returns.length?state.returns.map(x=>{const next=["requested","received","inspection","repair","replacement","redelivery","closed"][Math.min(["requested","received","inspection","repair","replacement","redelivery","closed"].indexOf(x.status)+1,6)];return `<tr><td>${esc(x.order_number)}</td><td>${esc(x.product_name)}</td><td>${esc(x.reason)}</td><td>${badge(labels[x.status]||x.status)}</td><td>${esc(x.replacement_mode)}</td><td>${x.status!=="closed"?`<select class="form-control return-action-select" data-return-action="${x.id}"><option value="">Select action</option><option value="${next}">${labels[next]||next}</option></select>`:"Completed"}</td></tr>`}).join(""):`<tr><td colspan="7">${empty()}</td></tr>`}</tbody></table></div></div>`;
+    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Product</th><th>Reason</th><th>Status</th><th>Mode</th><th>Action</th></tr></thead><tbody id="returnsRows">${state.returns.length?state.returns.map(x=>{const next=["requested","received","inspection","repair","replacement","redelivery","closed"][Math.min(["requested","received","inspection","repair","replacement","redelivery","closed"].indexOf(x.status)+1,6)];return `<tr><td>${esc(x.order_number)}</td><td>${productDisplay(x)}</td><td>${esc(x.reason)}</td><td>${badge(labels[x.status]||x.status)}</td><td>${esc(x.replacement_mode)}</td><td>${x.status!=="closed"?`<select class="form-control return-action-select" data-return-action="${x.id}"><option value="">Select action</option><option value="${next}">${labels[next]||next}</option></select>`:"Completed"}</td></tr>`}).join(""):`<tr><td colspan="7">${empty()}</td></tr>`}</tbody></table></div></div>`;
     bindTableSearch("returnsSearch","returnsRows");
     pageEl.querySelector('[data-action="add"]').onclick=addReturn;
     pageEl.querySelectorAll("[data-return-action]").forEach(sel=>sel.onchange=async()=>{const status=sel.value;if(!status)return;sel.disabled=true;try{await API.returns.update(sel.dataset.returnAction,{status});toast("Return status updated.");loadPage("returns")}catch(e){toast(e.message,"error");sel.disabled=false;sel.value=""}});
@@ -1391,7 +1368,7 @@ function editProduct(id) {
   function renderFIFO(){
     pageEl.innerHTML=`<div class="section-head"><div><h2>FIFO Batches</h2><p class="muted">Oldest stock is consumed before newer stock.</p></div><button class="btn primary" data-action="consume">Consume FIFO</button></div>
     <div class="search-toolbar"><input id="fifoSearch" type="search" placeholder="Search batch, product, vendor or date..."></div>
-    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Batch</th><th>Product</th><th>Received</th><th>Vendor</th><th>Original Qty</th><th>Remaining</th><th>Expiry</th></tr></thead><tbody id="fifoRows">${state.batches.length?state.batches.map(b=>`<tr><td>${esc(b.batch_code)}</td><td>${esc(b.product_name)}</td><td>${date(b.received_date)}</td><td>${esc(b.vendor||"-")}</td><td>${num(b.quantity)}</td><td>${num(b.remaining_quantity)}</td><td>${date(b.expiry_date)}</td></tr>`).join(""):`<tr><td colspan="7">${empty("No batch records yet. Receive stock to create batches.")}</td></tr>`}</tbody></table></div></div>`;
+    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Batch</th><th>Product</th><th>Received</th><th>Vendor</th><th>Original Qty</th><th>Remaining</th><th>Expiry</th></tr></thead><tbody id="fifoRows">${state.batches.length?state.batches.map(b=>`<tr><td>${esc(b.batch_code)}</td><td>${productDisplay(b)}</td><td>${date(b.received_date)}</td><td>${esc(b.vendor||"-")}</td><td>${num(b.quantity)}</td><td>${num(b.remaining_quantity)}</td><td>${date(b.expiry_date)}</td></tr>`).join(""):`<tr><td colspan="7">${empty("No batch records yet. Receive stock to create batches.")}</td></tr>`}</tbody></table></div></div>`;
     bindTableSearch("fifoSearch","fifoRows");
     pageEl.querySelector('[data-action="consume"]').onclick=consumeFIFO;
   }
@@ -1880,6 +1857,23 @@ function formatOrderType(type) {
 }
 
 // Shared helper: Order table
+// Shared product presentation used across ERP modules.
+function productDisplay(item, options = {}) {
+    const name = item?.product_name || item?.product__name || item?.component_name || item?.name || "—";
+    const attributes = [
+        item?.color || item?.colour,
+        item?.liner_type || item?.liner || item?.type,
+        item?.size,
+        item?.thickness,
+        item?.unit
+    ].filter(value => value !== null && value !== undefined && String(value).trim() !== "");
+    const tags = attributes.map(value => `<span class="erp-product-tag">${esc(value)}</span>`).join("");
+    return `<div class="erp-product-card${options.compact ? " compact" : ""}">
+        <strong class="erp-product-name">${esc(name)}</strong>
+        ${tags ? `<div class="erp-product-tags">${tags}</div>` : ""}
+    </div>`;
+}
+
 function orderTable(rows = []) {
     return rows.length
         ? `<div class="table-wrap">
@@ -1896,7 +1890,7 @@ function orderTable(rows = []) {
                     ${rows.map(o => `
                         <tr>
                             <td>${esc(o.order_number)}</td>
-                            <td>${esc(o.product__name || o.product_name)}</td>
+                            <td>${productDisplay(o)}</td>
                             <td>${num(o.quantity)}</td>
                             <td>${badge(o.status)}</td>
                         </tr>
