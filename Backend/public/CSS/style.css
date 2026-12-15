@@ -3455,3 +3455,60 @@ body:has(#adminNav) .sidebar-bottom {
     .erp-product-name { font-size: 13px; }
     .erp-product-tag { font-size: 11px; padding: 3px 7px; }
 }
+
+/* Create Order: repeatable product sections */
+.order-line-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.order-line-heading > strong {
+  color: var(--gray-900, #1f2937);
+  font-size: 15px;
+}
+.order-line-card .form-grid {
+  margin-top: 4px;
+}
+.order-line-product-preview {
+  padding-top: 2px;
+}
+.order-add-product-wrap {
+  margin-top: 12px;
+}
+#addOrderProductButton {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--gray-300, #d1d5db);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--gray-900, #1f2937);
+  font-weight: 600;
+}
+#addOrderProductButton:hover {
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+}
+#addOrderProductButton span {
+  font-size: 20px;
+  line-height: 1;
+}
+.required-mark {
+  color: #dc2626;
+}
+@media (max-width: 640px) {
+  .order-line-card {
+    padding: 12px !important;
+  }
+  .order-line-heading {
+    align-items: flex-start;
+  }
+  #addOrderProductButton {
+    width: 100%;
+  }
+}
