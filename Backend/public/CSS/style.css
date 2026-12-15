@@ -3408,8 +3408,7 @@ body:has(#adminNav) .sidebar-bottom {
 }
 
 
-/* Unified product card used in Dashboard, Orders, Inventory, Returns,
-   BOM/Material, FIFO, Warehouse and Delivery Challan tables. */
+/* Unified product presentation: plain product name with highlighted detail badges. */
 .erp-product-card {
     display: flex;
     flex-direction: column;
@@ -3417,13 +3416,13 @@ body:has(#adminNav) .sidebar-bottom {
     gap: 7px;
     min-width: 150px;
     max-width: 100%;
-    padding: 10px 11px;
-    border: 1px solid #e4eaf3;
-    border-radius: 10px;
-    background: #f2f6fd;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     color: #26334a;
 }
-.erp-product-card.compact { padding: 7px 9px; gap: 5px; }
+.erp-product-card.compact { gap: 5px; }
 .erp-product-name {
     display: block;
     color: #26313f;
@@ -3443,7 +3442,7 @@ body:has(#adminNav) .sidebar-bottom {
     min-height: 23px;
     padding: 3px 9px;
     border-radius: 7px;
-    background: #e6edf9;
+    background: #eef2ff;
     color: #465674;
     font-size: 12px;
     font-weight: 600;
@@ -3452,7 +3451,7 @@ body:has(#adminNav) .sidebar-bottom {
 }
 .data-table td .erp-product-card { margin: 2px 0; }
 @media (max-width: 640px) {
-    .erp-product-card { min-width: 130px; padding: 8px; }
+    .erp-product-card { min-width: 130px; }
     .erp-product-name { font-size: 13px; }
     .erp-product-tag { font-size: 11px; padding: 3px 7px; }
 }
