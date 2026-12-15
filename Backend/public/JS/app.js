@@ -969,8 +969,13 @@ function editProduct(id) {
           <div class="form-grid">
             <div class="field full">
               <label>Product <span class="required-mark">*</span></label>
-              <input type="text" list="orderProductOptions${line.id}" data-line-product="${line.id}" value="${esc(group?.name || "")}" placeholder="Type to search or select a product..." autocomplete="off" required>
-              <datalist id="orderProductOptions${line.id}">${groups.map(item => `<option value="${esc(item.name)}"></option>`).join("")}</datalist>
+              <div class="order-product-picker" data-product-picker="${line.id}">
+                <input type="text" data-line-product="${line.id}" value="${esc(group?.name || "")}" placeholder="Type to search or select a product..." autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" required>
+                <button type="button" class="order-product-picker-toggle" data-product-toggle="${line.id}" aria-label="Show products" aria-expanded="false">▾</button>
+                <div class="order-product-picker-menu" data-product-menu="${line.id}" role="listbox" hidden>
+                  ${groups.map(item => `<button type="button" class="order-product-option" data-product-option="${line.id}" data-group-key="${esc(item.key)}" role="option">${esc(item.name)}</button>`).join("")}
+                </div>
+              </div>
             </div>
             ${group ? selectionFields : ""}
             ${group ? `
@@ -992,29 +997,104 @@ function editProduct(id) {
         </section>`;
       }).join("");
 
+      const closeProductMenus = exceptId => {
+        area.querySelectorAll(".order-product-picker").forEach(picker => {
+          if (String(picker.dataset.productPicker) === String(exceptId)) return;
+          picker.classList.remove("is-open");
+          const menu = picker.querySelector(".order-product-picker-menu");
+          const input = picker.querySelector("[data-line-product]");
+          const toggle = picker.querySelector("[data-product-toggle]");
+          if (menu) menu.hidden = true;
+          if (input) input.setAttribute("aria-expanded", "false");
+          if (toggle) toggle.setAttribute("aria-expanded", "false");
+        });
+      };
+
+      const openProductMenu = (picker, filterText = "") => {
+        closeProductMenus(picker.dataset.productPicker);
+        const menu = picker.querySelector(".order-product-picker-menu");
+        const input = picker.querySelector("[data-line-product]");
+        const toggle = picker.querySelector("[data-product-toggle]");
+        const query = filterText.trim().toLowerCase();
+        let visibleCount = 0;
+        menu.querySelectorAll("[data-product-option]").forEach(option => {
+          const visible = option.textContent.trim().toLowerCase().includes(query);
+          option.hidden = !visible;
+          if (visible) visibleCount++;
+        });
+        menu.hidden = false;
+        picker.classList.add("is-open");
+        input.setAttribute("aria-expanded", "true");
+        toggle.setAttribute("aria-expanded", "true");
+        menu.dataset.empty = visibleCount ? "false" : "true";
+      };
+
       area.querySelectorAll("[data-line-product]").forEach(input => {
-        const resolveProduct = () => {
+        const picker = input.closest(".order-product-picker");
+        const selectGroup = groupKey => {
           const line = lines.find(item => String(item.id) === input.dataset.lineProduct);
-          if (!line) return;
-          const typedName = input.value.trim().toLowerCase();
-          const group = groups.find(item => item.name.trim().toLowerCase() === typedName);
-          if (!group) {
-            line.groupKey = ""; line.productId = ""; line.variantSelections = {};
-          } else {
-            line.groupKey = group.key;
-            const first = group.variants[0];
-            line.variantSelections = Object.fromEntries(variantFields.map(field => [field.key, fieldValue(first, field.key)]));
-            syncVariantProduct(line);
-          }
+          const group = groupFor(groupKey);
+          if (!line || !group) return;
+          line.groupKey = group.key;
+          const first = group.variants[0];
+          line.variantSelections = Object.fromEntries(variantFields.map(field => [field.key, fieldValue(first, field.key)]));
+          syncVariantProduct(line);
           renderLineItems();
           updateSubmitState();
         };
-        input.addEventListener("change", resolveProduct);
+
+        input.addEventListener("focus", () => openProductMenu(picker, input.value === groupFor(lines.find(item => String(item.id) === input.dataset.lineProduct)?.groupKey)?.name ? "" : input.value));
+        input.addEventListener("click", () => {
+          const line = lines.find(item => String(item.id) === input.dataset.lineProduct);
+          const selectedName = groupFor(line?.groupKey)?.name || "";
+          openProductMenu(picker, input.value.trim() === selectedName.trim() ? "" : input.value);
+        });
         input.addEventListener("input", () => {
-          const exact = groups.some(item => item.name.trim().toLowerCase() === input.value.trim().toLowerCase());
-          if (exact) resolveProduct();
+          const line = lines.find(item => String(item.id) === input.dataset.lineProduct);
+          const typed = input.value.trim().toLowerCase();
+          const exactGroup = groups.find(item => item.name.trim().toLowerCase() === typed);
+          if (line && exactGroup) {
+            selectGroup(exactGroup.key);
+            return;
+          }
+          if (line && line.groupKey) {
+            line.groupKey = "";
+            line.productId = "";
+            line.variantSelections = {};
+            updateSubmitState();
+          }
+          openProductMenu(picker, input.value);
+        });
+        input.addEventListener("keydown", event => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            openProductMenu(picker, input.value);
+            const firstOption = [...picker.querySelectorAll("[data-product-option]")].find(option => !option.hidden);
+            firstOption?.focus();
+          } else if (event.key === "Escape") {
+            closeProductMenus();
+          } else if (event.key === "Enter") {
+            const firstOption = [...picker.querySelectorAll("[data-product-option]")].find(option => !option.hidden);
+            if (firstOption) { event.preventDefault(); selectGroup(firstOption.dataset.groupKey); }
+          }
+        });
+
+        picker.querySelector("[data-product-toggle]").onclick = () => {
+          const isOpen = !picker.querySelector(".order-product-picker-menu").hidden;
+          if (isOpen) closeProductMenus();
+          else { input.focus(); openProductMenu(picker, ""); }
+        };
+        picker.querySelectorAll("[data-product-option]").forEach(option => {
+          option.onclick = () => selectGroup(option.dataset.groupKey);
         });
       });
+
+      if (!area.dataset.productMenuListener) {
+        document.addEventListener("click", event => {
+          if (!area.contains(event.target)) closeProductMenus();
+        });
+        area.dataset.productMenuListener = "true";
+      }
 
       area.querySelectorAll("[data-line-attribute]").forEach(select => {
         select.onchange = () => {
