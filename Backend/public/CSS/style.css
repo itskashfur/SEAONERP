@@ -3512,3 +3512,44 @@ body:has(#adminNav) .sidebar-bottom {
     width: 100%;
   }
 }
+
+/* Create Order: searchable product picker, selectable variant attributes and compact actions. */
+.order-line-card [data-line-product] {
+  background: #fff;
+}
+.order-line-card [data-line-attribute] {
+  background: #fff;
+}
+.order-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.order-form-actions #addOrderProductButton {
+  min-height: 38px;
+  padding: 7px 15px;
+  background: var(--primary, #2563eb);
+  border-color: var(--primary, #2563eb);
+  color: #fff;
+  border-radius: 8px;
+}
+.order-form-actions #addOrderProductButton:hover {
+  background: var(--primary-dark, #1d4ed8);
+  border-color: var(--primary-dark, #1d4ed8);
+  color: #fff;
+}
+.order-form-actions #addOrderProductButton[hidden] {
+  display: none !important;
+}
+.order-form-actions #createOrderButton {
+  flex: 1 0 100%;
+}
+@media (max-width: 640px) {
+  .order-form-actions #addOrderProductButton {
+    width: auto;
+    margin-left: auto;
+  }
+}
