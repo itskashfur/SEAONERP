@@ -915,7 +915,7 @@ function editProduct(id) {
 
     let activeMode = "local";
     let nextLineId = 2;
-    const lines = [{ id: 1, groupKey: "", productId: "", quantity: "1", priority: "normal" }];
+    const lines = [{ id: 1, groupKey: "", productId: "", quantity: "1", priority: "normal", variantSelections: {} }];
     let lastCreated = "";
 
     const escValue = value => esc(value == null || value === "" ? "—" : String(value));
@@ -925,6 +925,22 @@ function editProduct(id) {
       const group = groupFor(line.groupKey);
       return group && group.variants.find(product => String(product.id) === String(line.productId)) || null;
     };
+    const variantFields = [
+      { key: "color", label: "Color" },
+      { key: "liner_type", label: "Liner type" },
+      { key: "size", label: "Size" },
+      { key: "unit", label: "Unit" },
+      { key: "thickness", label: "Thickness" }
+    ];
+    const fieldValue = (product, key) => String(product?.[key] ?? "").trim();
+    function syncVariantProduct(line) {
+      const group = groupFor(line.groupKey);
+      if (!group) { line.productId = ""; return; }
+      const match = group.variants.find(item => variantFields.every(field =>
+        fieldValue(item, field.key) === String(line.variantSelections?.[field.key] ?? "")
+      ));
+      line.productId = match ? String(match.id) : "";
+    }
 
     function renderLineItems() {
       const area = host.querySelector("#orderLineItems");
@@ -934,12 +950,16 @@ function editProduct(id) {
         const group = groupFor(line.groupKey);
         const product = productFor(line);
         const variants = group ? group.variants : [];
-        const colours = distinct(variants.map(item => item.color));
-        const hasColourChoices = colours.length > 1;
-        const variantOptions = variants.map(item => {
-          const details = [item.color, item.size, item.liner_type, item.thickness].filter(Boolean).join(" · ");
-          return `<option value="${esc(item.id)}" ${String(item.id) === String(line.productId) ? "selected" : ""}>${esc(details || item.sku || `Variant ${item.id}`)}</option>`;
-        }).join("");
+        const selectionFields = group ? variantFields.map(field => {
+          const values = [...new Set(variants.map(item => fieldValue(item, field.key)))];
+          const selected = String(line.variantSelections?.[field.key] ?? "");
+          return `<div class="field">
+            <label>${field.label}</label>
+            <select data-line-attribute="${line.id}" data-attribute-key="${field.key}" ${values.length ? "" : "disabled"}>
+              ${values.map(value => `<option value="${esc(value)}" ${value === selected ? "selected" : ""}>${esc(value || "Not specified")}</option>`).join("")}
+            </select>
+          </div>`;
+        }).join("") : `<div class="field full"><small class="muted">Choose a product to load its available details.</small></div>`;
 
         return `<section class="card order-line-card" data-order-line-id="${line.id}" style="margin-top:12px;padding:14px">
           <div class="section-head order-line-heading">
@@ -949,30 +969,11 @@ function editProduct(id) {
           <div class="form-grid">
             <div class="field full">
               <label>Product <span class="required-mark">*</span></label>
-              <select data-line-product="${line.id}" required>
-                <option value="">Select product...</option>
-                ${groups.map(item => `<option value="${esc(item.key)}" ${item.key === line.groupKey ? "selected" : ""}>${esc(item.name)}</option>`).join("")}
-              </select>
+              <input type="text" list="orderProductOptions${line.id}" data-line-product="${line.id}" value="${esc(group?.name || "")}" placeholder="Type to search or select a product..." autocomplete="off" required>
+              <datalist id="orderProductOptions${line.id}">${groups.map(item => `<option value="${esc(item.name)}"></option>`).join("")}</datalist>
             </div>
-            ${product ? `
-              <div class="field">
-                <label>Color</label>
-                ${hasColourChoices
-                  ? `<select data-line-variant="${line.id}">${variantOptions}</select>`
-                  : `<input value="${escValue(product.color)}" readonly aria-readonly="true">`}
-              </div>
-              <div class="field">
-                <label>Liner type</label>
-                <input value="${escValue(product.liner_type || "General")}" readonly aria-readonly="true">
-              </div>
-              <div class="field">
-                <label>Size</label>
-                <input value="${escValue(product.size)}" readonly aria-readonly="true">
-              </div>
-              <div class="field">
-                <label>Unit</label>
-                <input value="${escValue(product.unit || "pcs")}" readonly aria-readonly="true">
-              </div>
+            ${group ? selectionFields : ""}
+            ${group ? `
               <div class="field">
                 <label>Quantity</label>
                 <input type="number" min="0.0001" step="any" data-line-quantity="${line.id}" value="${esc(line.quantity)}" required>
@@ -985,33 +986,43 @@ function editProduct(id) {
                   <option value="low" ${line.priority === "low" ? "selected" : ""}>Low</option>
                 </select>
               </div>
-              <div class="field">
-                <label>Thickness</label>
-                <input value="${escValue(product.thickness)}" readonly aria-readonly="true">
-              </div>
-              <div class="field full order-line-product-preview">${productDisplay(product)}</div>
-            ` : `<div class="field full"><small class="muted">Select a product to display its available details and order fields.</small></div>`}
+              <div class="field full order-line-product-preview">${product ? productDisplay(product) : `<small class="muted">Choose a matching combination of product details to continue.</small>`}</div>
+            ` : ""}
           </div>
         </section>`;
       }).join("");
 
-      area.querySelectorAll("[data-line-product]").forEach(select => {
-        select.onchange = () => {
-          const line = lines.find(item => String(item.id) === select.dataset.lineProduct);
+      area.querySelectorAll("[data-line-product]").forEach(input => {
+        const resolveProduct = () => {
+          const line = lines.find(item => String(item.id) === input.dataset.lineProduct);
           if (!line) return;
-          line.groupKey = select.value;
-          const group = groupFor(line.groupKey);
-          line.productId = group ? String(group.variants[0].id) : "";
+          const typedName = input.value.trim().toLowerCase();
+          const group = groups.find(item => item.name.trim().toLowerCase() === typedName);
+          if (!group) {
+            line.groupKey = ""; line.productId = ""; line.variantSelections = {};
+          } else {
+            line.groupKey = group.key;
+            const first = group.variants[0];
+            line.variantSelections = Object.fromEntries(variantFields.map(field => [field.key, fieldValue(first, field.key)]));
+            syncVariantProduct(line);
+          }
           renderLineItems();
           updateSubmitState();
         };
+        input.addEventListener("change", resolveProduct);
+        input.addEventListener("input", () => {
+          const exact = groups.some(item => item.name.trim().toLowerCase() === input.value.trim().toLowerCase());
+          if (exact) resolveProduct();
+        });
       });
 
-      area.querySelectorAll("[data-line-variant]").forEach(select => {
+      area.querySelectorAll("[data-line-attribute]").forEach(select => {
         select.onchange = () => {
-          const line = lines.find(item => String(item.id) === select.dataset.lineVariant);
+          const line = lines.find(item => String(item.id) === select.dataset.lineAttribute);
           if (!line) return;
-          line.productId = select.value;
+          line.variantSelections = line.variantSelections || {};
+          line.variantSelections[select.dataset.attributeKey] = select.value;
+          syncVariantProduct(line);
           renderLineItems();
           updateSubmitState();
         };
@@ -1036,7 +1047,7 @@ function editProduct(id) {
         button.onclick = () => {
           const index = lines.findIndex(item => String(item.id) === button.dataset.removeOrderLine);
           if (index !== -1) lines.splice(index, 1);
-          if (!lines.length) lines.push({ id: nextLineId++, groupKey: "", productId: "", quantity: "1", priority: "normal" });
+          if (!lines.length) lines.push({ id: nextLineId++, groupKey: "", productId: "", quantity: "1", priority: "normal", variantSelections: {} });
           renderLineItems();
           updateSubmitState();
         };
@@ -1069,9 +1080,11 @@ function editProduct(id) {
               <div class="field"><label>Vendor WhatsApp</label><input name="vendor_whatsapp" type="tel" placeholder="+919876543210"></div>` : ""}
           </div>
           <div id="orderLineItems"></div>
-          <div class="field order-add-product-wrap"><button type="button" class="btn" id="addOrderProductButton"><span aria-hidden="true">＋</span> Add Product</button></div>
           <div class="field" style="margin-top:14px"><label>Notes</label><textarea name="notes" rows="3" placeholder="Add order notes"></textarea></div>
-          <div class="field" style="margin-top:14px"><button class="btn primary" type="submit" id="createOrderButton" disabled>Create Order</button></div>
+          <div class="order-form-actions">
+            <button type="button" class="btn" id="addOrderProductButton" hidden><span aria-hidden="true">＋</span> Add Product</button>
+            <button class="btn primary" type="submit" id="createOrderButton" disabled>Create Order</button>
+          </div>
         </form>`;
 
       host.querySelectorAll("[data-order-mode]").forEach(button => button.onclick = () => {
@@ -1080,7 +1093,7 @@ function editProduct(id) {
       });
 
       host.querySelector("#addOrderProductButton").onclick = () => {
-        lines.push({ id: nextLineId++, groupKey: "", productId: "", quantity: "1", priority: "normal" });
+        lines.push({ id: nextLineId++, groupKey: "", productId: "", quantity: "1", priority: "normal", variantSelections: {} });
         renderLineItems();
         updateSubmitState();
         const newSelect = host.querySelector(`[data-line-product="${lines[lines.length - 1].id}"]`);
@@ -1138,7 +1151,7 @@ function editProduct(id) {
             created.push(`${line.product.name} (${line.product.sku || line.product.id})`);
           }
           lastCreated = `${created.length} product order(s) created successfully: ${created.join(", ")}.`;
-          lines.splice(0, lines.length, { id: nextLineId++, groupKey: "", productId: "", quantity: "1", priority: "normal" });
+          lines.splice(0, lines.length, { id: nextLineId++, groupKey: "", productId: "", quantity: "1", priority: "normal", variantSelections: {} });
           render();
           toast("Order(s) created successfully.");
           if (emailMode) await loadPage("orders");
