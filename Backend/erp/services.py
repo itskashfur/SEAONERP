@@ -9,9 +9,10 @@ def create_product(data):
     qty=Decimal(str(data.pop("quantity",0) or 0))
     if not qty.is_finite() or qty < 0:
         raise ValueError("Opening stock quantity cannot be negative.")
-    liner_type = str(data.get("liner_type", "")).strip()
-    if not liner_type:
-        raise ValueError("Liner Type is required.")
+    # Liner type is optional, just like colour, size and thickness.
+    # Normalize a missing or whitespace-only value to an empty string so the
+    # product can be created without forcing a placeholder value.
+    liner_type = str(data.get("liner_type") or "").strip()
     if len(liner_type) > 120:
         raise ValueError("Liner Type must be 120 characters or fewer.")
     data["liner_type"] = liner_type
