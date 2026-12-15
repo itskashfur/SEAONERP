@@ -1056,6 +1056,15 @@ function editProduct(id) {
 
     function updateSubmitState() {
       const button = host.querySelector("#createOrderButton");
+      const addProductButton = host.querySelector("#addOrderProductButton");
+
+      // Show Add Product only after at least one product has been selected.
+      // A selected product remains enough to keep the button visible while
+      // the user adds and configures additional product sections.
+      if (addProductButton) {
+        addProductButton.hidden = !lines.some(line => Boolean(groupFor(line.groupKey)));
+      }
+
       if (!button) return;
       const validLines = lines.length > 0 && lines.every(line => {
         const quantity = Number(line.quantity);
