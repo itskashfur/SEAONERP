@@ -3553,3 +3553,79 @@ body:has(#adminNav) .sidebar-bottom {
     margin-left: auto;
   }
 }
+
+
+/* Create Order: searchable product selector styled like the standard form controls. */
+.order-product-picker {
+  position: relative;
+  display: flex;
+  width: 100%;
+}
+.order-product-picker > input[data-line-product] {
+  width: 100%;
+  min-width: 0;
+  padding-right: 44px;
+  border: 1px solid var(--gray-300, #d1d5db);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--gray-900, #1f2937);
+  outline: none;
+}
+.order-product-picker > input[data-line-product]:focus {
+  border-color: var(--primary, #2563eb);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+}
+.order-product-picker-toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 42px;
+  border: 0;
+  border-radius: 0 8px 8px 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 16px;
+}
+.order-product-picker-menu {
+  position: absolute;
+  z-index: 1000;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--gray-300, #d1d5db);
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, .14);
+}
+.order-product-picker-menu[hidden] { display: none !important; }
+.order-product-option {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--gray-900, #1f2937);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.order-product-option:hover,
+.order-product-option:focus {
+  outline: none;
+  background: #eef2ff;
+  color: #1d4ed8;
+}
+.order-product-picker-menu[data-empty="true"]::after {
+  content: "No matching products found";
+  display: block;
+  padding: 10px 12px;
+  color: #64748b;
+  font-size: 13px;
+}
+.order-product-option[hidden] { display: none !important; }
