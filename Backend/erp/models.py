@@ -49,6 +49,7 @@ class Order(models.Model):
     priority=models.CharField(max_length=10,default="normal",choices=[("high","High"),("normal","Normal"),("low","Low")],db_index=True)
     status=models.CharField(max_length=20,default="pending")
     received_status=models.CharField(max_length=20,default="pending",db_index=True)
+    inventory_linked=models.BooleanField(default=True, help_text="Whether accepting this order is allowed to affect inventory.")
     rejection_reason=models.TextField(blank=True)
     dispatched_quantity=models.DecimalField(max_digits=14,decimal_places=4,default=0)
     notes=models.TextField(blank=True)
