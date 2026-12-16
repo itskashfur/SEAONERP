@@ -228,20 +228,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         self._notification_results={"email":{"status":"queued"},"whatsapp":{"status":"queued"}}
 
     def create(self,request,*args,**kwargs):
-        # Preflight outside the atomic create transaction so a blocked order
-        # still leaves a persistent in-app notification.
-        try:
-            product=Product.objects.get(pk=request.data.get("product"))
-            quantity=Decimal(str(request.data.get("quantity", "0")))
-            order_type=str(request.data.get("order_type") or ("finished" if product.product_type in ("finished", "raw-material") else "semi-finished"))
-            check=order_availability(product,quantity,order_type)
-            if not check["available"]:
-                Notification.objects.create(title="Order blocked: insufficient stock",message=f"{request.data.get('customer_name','Customer')}: {product.name} x {quantity}. {check['message']}",kind="warning")
-                return Response({"detail":check["message"],"availability":check},status=400)
-        except Product.DoesNotExist:
-            return Response({"detail":"Select a valid product."},status=400)
-        except Exception as exc:
-            return Response({"detail":str(exc)},status=400)
+        # Creating a received order is independent of BOM configuration and
+        # current stock. Inventory linkage is chosen later during acceptance.
         response=super().create(request,*args,**kwargs)
         if hasattr(self,"_notification_results"):
             response.data["notifications"]=self._notification_results
@@ -256,15 +244,30 @@ class OrderViewSet(viewsets.ModelViewSet):
         order=self.get_object()
         if order.status != "pending-acceptance":
             return Response({"detail":"Only orders in Received Order can be accepted."},status=400)
-        try:
-            create_order_workflow(order)
-        except Exception as exc:
-            return Response({"detail":str(exc)},status=400)
+        link_inventory = request.data.get("link_inventory", True)
+        if isinstance(link_inventory, str):
+            link_inventory = link_inventory.strip().lower() in {"1", "true", "yes", "on"}
+        else:
+            link_inventory = bool(link_inventory)
+
+        if link_inventory:
+            try:
+                create_order_workflow(order)
+            except Exception as exc:
+                return Response({"detail":str(exc)},status=400)
+        else:
+            # Accept the order without reserving/consuming stock, creating
+            # stock movements, or creating a production reservation.
+            order.status = "new-order"
+            order.save(update_fields=["status"])
+
+        order.inventory_linked = link_inventory
         order.received_status = "accepted"
-        order.save(update_fields=["received_status"])
+        order.save(update_fields=["inventory_linked", "received_status"])
         order.refresh_from_db()
-        Notification.objects.create(title="Order accepted",message=f"{order.order_number} was accepted and moved to Orders.",kind="success")
-        record_audit(request,"order.accepted","Orders",f"Accepted {order.order_number}")
+        acceptance_mode = "with inventory" if link_inventory else "without inventory"
+        Notification.objects.create(title="Order accepted",message=f"{order.order_number} was accepted {acceptance_mode} and moved to Orders.",kind="success")
+        record_audit(request,"order.accepted","Orders",f"Accepted {order.order_number} {acceptance_mode}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
