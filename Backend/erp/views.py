@@ -213,16 +213,34 @@ class OrderViewSet(viewsets.ModelViewSet):
         order_type={"manufactured":"semi-finished","readymade":"finished"}.get(order_type,order_type)
         if order_type not in ("semi-finished", "finished"):
             raise ValidationError({"detail":"Order type must be Semi-Finished or Finished."})
+        # One short public reference is shared by all product lines submitted
+        # together. The first request generates it; subsequent requests reuse it.
+        group_code = str(data.get("order_group_code") or "").strip().upper()
+        if group_code:
+            if len(group_code) != 4 or not group_code.isalnum():
+                raise ValidationError({"order_group_code": "Order reference must contain exactly four letters or numbers."})
+            existing = Order.objects.filter(order_group_code=group_code).first()
+            if existing and existing.customer_name != serializer.validated_data.get("customer_name"):
+                raise ValidationError({"order_group_code": "This order reference belongs to another customer."})
+        else:
+            alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            for _ in range(100):
+                candidate = "".join(secrets.choice(alphabet) for _ in range(4))
+                if not Order.objects.filter(order_group_code=candidate).exists():
+                    group_code = candidate
+                    break
+            if not group_code:
+                raise ValidationError({"detail": "Could not generate an order reference. Please try again."})
         order=serializer.save(order_number=f"ORD-{secrets.token_hex(5).upper()}",
-                              order_type=order_type,status="pending-acceptance")
+                              order_group_code=group_code, order_type=order_type,status="pending-acceptance")
         self._created_order=order
         vendor_emails=list(order.vendor_emails or [])
         if not vendor_emails and order.vendor_email: vendor_emails=[order.vendor_email]
         email_details=(f"CC Emails: {', '.join(vendor_emails) or 'Not Provided'}; "
                        f"Customer Email: {order.customer_email or 'Not Provided'}")
         Notification.objects.create(title="New order received",
-            message=f"{order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}",kind="order")
-        record_audit(self.request,"order.created","Orders",f"Created {order.order_number}; awaiting acceptance; {email_details}")
+            message=f"{order.order_group_code or order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}",kind="order")
+        record_audit(self.request,"order.created","Orders",f"Created {order.order_group_code or order.order_number}; awaiting acceptance; {email_details}")
         if order.customer_email or order.vendor_emails or order.vendor_whatsapp:
             transaction.on_commit(lambda order_id=order.pk: enqueue_order_notifications(order_id))
         self._notification_results={"email":{"status":"queued"},"whatsapp":{"status":"queued"}}
@@ -266,8 +284,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.save(update_fields=["inventory_linked", "received_status"])
         order.refresh_from_db()
         acceptance_mode = "with inventory" if link_inventory else "without inventory"
-        Notification.objects.create(title="Order accepted",message=f"{order.order_number} was accepted {acceptance_mode} and moved to Orders.",kind="success")
-        record_audit(request,"order.accepted","Orders",f"Accepted {order.order_number} {acceptance_mode}")
+        Notification.objects.create(title="Order accepted",message=f"{order.order_group_code or order.order_number} was accepted {acceptance_mode} and moved to Orders.",kind="success")
+        record_audit(request,"order.accepted","Orders",f"Accepted {order.order_group_code or order.order_number} {acceptance_mode}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
@@ -283,8 +301,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.received_status = "rejected"
         order.rejection_reason = reason
         order.save(update_fields=["status", "received_status", "rejection_reason"])
-        Notification.objects.create(title="Order rejected", message=f"{order.order_number} was rejected. Reason: {reason}", kind="warning")
-        record_audit(request, "order.rejected", "Received Orders", f"Rejected {order.order_number}: {reason}")
+        Notification.objects.create(title="Order rejected", message=f"{order.order_group_code or order.order_number} was rejected. Reason: {reason}", kind="warning")
+        record_audit(request, "order.rejected", "Received Orders", f"Rejected {order.order_group_code or order.order_number}: {reason}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
@@ -295,8 +313,8 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail": "This order cannot be put on hold in its current state."}, status=400)
         order.received_status = "on-hold"
         order.save(update_fields=["received_status"])
-        Notification.objects.create(title="Order put on hold", message=f"{order.order_number} was put on hold.", kind="warning")
-        record_audit(request, "order.on_hold", "Received Orders", f"Put {order.order_number} on hold")
+        Notification.objects.create(title="Order put on hold", message=f"{order.order_group_code or order.order_number} was put on hold.", kind="warning")
+        record_audit(request, "order.on_hold", "Received Orders", f"Put {order.order_group_code or order.order_number} on hold")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
@@ -307,7 +325,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Only an on-hold order can be released."}, status=400)
         order.received_status = "pending" if order.status == "pending-acceptance" else "accepted"
         order.save(update_fields=["received_status"])
-        record_audit(request, "order.hold_released", "Received Orders", f"Released {order.order_number} from hold")
+        record_audit(request, "order.hold_released", "Received Orders", f"Released {order.order_group_code or order.order_number} from hold")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["patch"])
@@ -325,11 +343,11 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail":"Invalid order status transition. Follow In Production → Packed → Dispatched → Delivered."},status=400)
         if new_status=="dispatched" and order.status!="dispatched":
             WarehouseTransaction.objects.create(product=order.product,transaction_type="dispatch",
-                quantity=order.quantity,reference=order.order_number,notes="Order dispatched")
+                quantity=order.quantity,reference=order.order_group_code or order.order_number,notes="Order dispatched")
         order.status=new_status
         order.save(update_fields=["status"])
-        Notification.objects.create(title="Order status updated",message=f"{order.order_number} status changed to {new_status.replace('-', ' ')}.",kind="order")
-        record_audit(request,"order.status_changed","Orders",f"{order.order_number} -> {new_status}")
+        Notification.objects.create(title="Order status updated",message=f"{order.order_group_code or order.order_number} status changed to {new_status.replace('-', ' ')}.",kind="order")
+        record_audit(request,"order.status_changed","Orders",f"{order.order_group_code or order.order_number} -> {new_status}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["patch"])
@@ -430,7 +448,7 @@ def dashboard(request):
         "fifo_batches":InventoryBatch.objects.filter(remaining_quantity__gt=0).count(),
         "stock_health":stock_health(),
         "recent_orders":Order.objects.select_related("product").order_by("-created_at")[:8].values(
-            "id","order_number","customer_name","status","quantity","product__name","created_at"),
+            "id","order_number","order_group_code","customer_name","status","quantity","product__name","created_at"),
     })
 
 @api_view(["GET","POST"])
@@ -560,7 +578,8 @@ def delivery_challans(request, pk=None):
                     document_data={
                         "recipient": order.customer_name,
                         "particulars": order.product.name,
-                        "order_number": order.order_number,
+                        "order_number": order.order_group_code or order.order_number,
+                        "order_group_code": order.order_group_code,
                         "product_name": order.product.name,
                         "unit": order.product.unit,
                         "priority": order.priority,
@@ -568,7 +587,7 @@ def delivery_challans(request, pk=None):
                     },
                 )
                 record_audit(request, "delivery_challan.created", "Delivery Challan",
-                             f"Created {challan.challan_number} for {order.order_number}")
+                             f"Created {challan.challan_number} for {order.order_group_code or order.order_number}")
                 return Response(DeliveryChallanSerializer(challan).data, status=201)
         except Order.DoesNotExist:
             return Response({"detail": "Order not found."}, status=404)
@@ -597,7 +616,8 @@ def delivery_challans(request, pk=None):
                     return Response({"detail": f"Quantity must be between 1 and the remaining ordered quantity ({remaining})."}, status=400)
                 # Merge a server-side snapshot of product/order facts with editable challan fields.
                 snapshot = {
-                    "order_number": order.order_number,
+                    "order_number": order.order_group_code or order.order_number,
+                    "order_group_code": order.order_group_code,
                     "order_date": order.created_at.isoformat(),
                     "customer_name": order.customer_name,
                     "product_name": order.product.name,
@@ -620,12 +640,12 @@ def delivery_challans(request, pk=None):
                     order.save(update_fields=["dispatched_quantity", "status"])
                     Notification.objects.create(
                         title="Delivery challan printed",
-                        message=f"{quantity} {order.product.unit} of {order.order_number} dispatched on {challan.challan_number}.",
+                        message=f"{quantity} {order.product.unit} of {order.order_group_code or order.order_number} dispatched on {challan.challan_number}.",
                         kind="success",
                     )
                 challan.save(update_fields=fields)
                 record_audit(request, f"delivery_challan.{action_name}", "Delivery Challan",
-                             f"{action_name.title()} {challan.challan_number} for {order.order_number}: {quantity}")
+                             f"{action_name.title()} {challan.challan_number} for {order.order_group_code or order.order_number}: {quantity}")
                 return Response(DeliveryChallanSerializer(challan).data)
             if action_name == "complete":
                 if not challan.printed_at:
@@ -663,10 +683,10 @@ def returns(request, pk=None):
             )
             Notification.objects.create(
                 title="Return requested",
-                message=f"Return #{item.id} was opened for {order.order_number} ({return_quantity} {order.product.unit}).",
+                message=f"Return #{item.id} was opened for {order.order_group_code or order.order_number} ({return_quantity} {order.product.unit}).",
                 kind="warning",
             )
-            record_audit(request, "return.created", "Returns", f"Created return for {order.order_number}")
+            record_audit(request, "return.created", "Returns", f"Created return for {order.order_group_code or order.order_number}")
             return Response(ReturnSerializer(item).data, status=201)
         except Order.DoesNotExist:
             return Response({"detail": "Select a valid order."}, status=400)
@@ -702,13 +722,13 @@ def returns(request, pk=None):
                 quantity_change=item.return_quantity,
                 quantity_after=inv.quantity,
                 movement_type="return-receive",
-                note=f"Return #{item.id} / {item.order.order_number}",
+                note=f"Return #{item.id} / {item.order.order_group_code or item.order.order_number}",
             )
             WarehouseTransaction.objects.create(
                 product=item.order.product,
                 transaction_type="return-receive",
                 quantity=item.return_quantity,
-                reference=item.order.order_number,
+                reference=item.order.order_group_code or item.order.order_number,
                 notes=f"Returned goods received for return #{item.id}",
             )
             item.return_stock_added = True
@@ -717,7 +737,7 @@ def returns(request, pk=None):
     if previous_status != item.status:
         Notification.objects.create(
             title="Return status updated",
-            message=f"Return #{item.id} for {item.order.order_number} is now {item.get_status_display()}.",
+            message=f"Return #{item.id} for {item.order.order_group_code or item.order.order_number} is now {item.get_status_display()}.",
             kind="info",
         )
     record_audit(request, "return.updated", "Returns", f"Updated return #{item.id} to {item.status}")
