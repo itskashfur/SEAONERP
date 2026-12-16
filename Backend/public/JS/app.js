@@ -981,7 +981,7 @@ function editProduct(id) {
             ${group ? `
               <div class="field">
                 <label>Quantity</label>
-                <input type="number" min="0.1" step="any" data-line-quantity="${line.id}" value="${esc(line.quantity)}" required>
+                <input type="number" min="0.0001" step="any" data-line-quantity="${line.id}" value="${esc(line.quantity)}" required>
               </div>
               <div class="field">
                 <label>Priority</label>
@@ -1228,10 +1228,6 @@ function editProduct(id) {
         try {
           for (const line of lineItems) {
             const orderType = line.product.product_type === "finished" ? "finished" : "semi-finished";
-            const check = await API.orders.availability(line.product.id, line.quantity, orderType);
-            if (!check.available) {
-              throw new Error(`${line.product.name} (${line.product.sku || line.product.id}): ${check.message || "Insufficient availability."}`);
-            }
             await API.orders.create({
               ...shared,
               product: Number(line.product.id),
@@ -1277,7 +1273,50 @@ function editProduct(id) {
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedRows">${rows(pending,"pending")}</tbody></table></div></section>`;
     const renderTab = mode => { const list = mode === "accepted" ? accepted : mode === "rejected" ? rejected : pending; $("#receivedRows").innerHTML = rows(list,mode); pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.classList.toggle("active",b.dataset.receivedTab===mode)); bindRows(); };
     const bindRows = () => {
-      pageEl.querySelectorAll("[data-accept-order]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await API.orders.accept(b.dataset.acceptOrder);toast("Order accepted and moved to Live Order.");await loadPage("production");}catch(e){toast(e.message,"error");b.disabled=false;}});
+      pageEl.querySelectorAll("[data-accept-order]").forEach(b=>b.onclick=()=>{
+        const order = pending.find(item => String(item.id) === String(b.dataset.acceptOrder));
+        if (!order) return;
+        const productDetails = productDisplay(order);
+        const dialog = modal("Accept Received Order", `
+          <div class="received-accept-summary">
+            <div class="muted">Order ${esc(order.order_number || "")}</div>
+            <div class="received-accept-product">${productDetails}</div>
+            <div class="received-accept-meta">
+              <span><strong>Quantity:</strong> ${num(order.quantity,4)} ${esc(order.unit || "")}</span>
+              <span><strong>Priority:</strong> ${esc(String(order.priority || "normal").toUpperCase())}</span>
+            </div>
+          </div>
+          <form id="receivedAcceptForm">
+            <label class="received-inventory-choice">
+              <input type="checkbox" id="receivedLinkInventory" checked>
+              <span class="received-inventory-switch" aria-hidden="true"></span>
+              <span><strong>Link inventory</strong><small>When enabled, the normal stock/BOM workflow will run during acceptance.</small></span>
+            </label>
+            <p class="muted received-inventory-hint">Turn this off to accept the order without changing inventory quantities, batches, or stock movements.</p>
+            <div class="form-actions received-accept-actions">
+              <button type="button" class="btn" data-close>Cancel</button>
+              <button type="submit" class="btn primary" id="confirmReceivedAccept">Accept Order</button>
+            </div>
+          </form>`);
+        const form = dialog.querySelector("#receivedAcceptForm");
+        form.onsubmit = async event => {
+          event.preventDefault();
+          const confirm = dialog.querySelector("#confirmReceivedAccept");
+          const linkInventory = dialog.querySelector("#receivedLinkInventory").checked;
+          confirm.disabled = true;
+          confirm.textContent = "Accepting…";
+          try {
+            await API.orders.accept(order.id, linkInventory);
+            dialog.remove();
+            toast(linkInventory ? "Order accepted with inventory linked." : "Order accepted without changing inventory.");
+            await loadPage("production");
+          } catch (error) {
+            toast(error.message || "Could not accept order.", "error");
+            confirm.disabled = false;
+            confirm.textContent = "Accept Order";
+          }
+        };
+      });
       pageEl.querySelectorAll("[data-reject-order]").forEach(b=>b.onclick=async()=>{const reason=prompt("Enter the reason for rejecting this order:");if(reason===null)return;if(!reason.trim()){toast("Rejection reason is required.","error");return;}b.disabled=true;try{await API.orders.reject(b.dataset.rejectOrder,reason.trim());toast("Order rejected and saved in history.");await loadPage("production");}catch(e){toast(e.message,"error");b.disabled=false;}});
     };
     pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.onclick=()=>renderTab(b.dataset.receivedTab)); bindRows();
@@ -1396,7 +1435,7 @@ function editProduct(id) {
     pageEl.innerHTML=`<div class="section-head"><div><h2>Bill of Materials</h2><p class="muted">Choose a finished or semi-finished product to view and manage only its materials.</p></div></div>
       <div class="card"><div class="card-body"><div class="field" style="max-width:520px;margin-top:10px"><label>Product</label><select id="bomProduct"><option value="">Select a product to view/edit BOM</option>${options}</select></div></div></div>
       <div id="bomContent" class="card" style="margin-top:16px">${empty("Select a product above to view or edit its bill of materials.")}</div>
-      <div class="alert info" style="margin-top:16px">BOM quantities are used for live material checks during order creation. Material stock is consumed atomically when a Semi-Finished order is accepted.</div>`;
+      <div class="alert info" style="margin-top:16px">BOM materials are checked and reserved only when a received order is accepted with Link Inventory enabled. Orders can also be accepted without changing inventory.</div>`;
     const selectProduct=$("#bomProduct");selectProduct.onchange=draw;
     function draw(){const id=selectProduct.value;if(!id){$("#bomContent").innerHTML=empty("Select a product above to view or edit its bill of materials.");return;}const rows=state.bom.filter(x=>String(x.product)===String(id));
       $("#bomContent").innerHTML=`<div class="section-head"><div><h2>Material Requirements — ${esc(state.products.find(p=>String(p.id)===String(id))?.name||"")}</h2><p class="muted">Set the quantity of each component needed for one finished unit.</p></div><button class="btn primary" data-add-bom>+ Add Material</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Raw Material</th><th>Quantity per Unit</th><th>Unit</th><th>Actions</th></tr></thead><tbody>${rows.length?rows.map((x,i)=>`<tr><td>${i+1}</td><td>${productDisplay(x)}</td><td>${num(x.quantity_per_unit,4)}</td><td>${esc(x.unit)}</td><td><div class="actions"><button class="btn small" data-edit-bom="${x.id}">Edit</button><button class="btn small danger" data-delete-bom="${x.id}">Delete</button></div></td></tr>`).join(""):`<tr><td colspan="5">${empty("No BOM materials defined for this product yet.")}</td></tr>`}</tbody></table></div>`;
