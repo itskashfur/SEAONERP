@@ -122,7 +122,7 @@ def complete_production(job):
     if job.order_id:
         job.order.status = "packed"
         job.order.save(update_fields=["status"])
-        Notification.objects.create(title="Production completed", message=f"{job.order.order_number} is produced and ready to pack/dispatch.", kind="success")
+        Notification.objects.create(title="Production completed", message=f"{job.order.order_group_code or job.order.order_number} is produced and ready to pack/dispatch.", kind="success")
     return job, allocations
 
 
@@ -190,19 +190,19 @@ def create_order_workflow(order):
         Notification.objects.create(title="Order blocked: insufficient stock", message=f"{order.customer_name}: {order.product.name} x {order.quantity}. {availability['message']}", kind="warning")
         raise ValueError(availability["message"])
     if str(order.order_type).strip().lower() in {"finished", "readymade"}:
-        consume_order_stock(order.product, order.quantity, f"Order {order.order_number}")
+        consume_order_stock(order.product, order.quantity, f"Order {order.order_group_code or order.order_number}")
         order.status = "new-order"
         order.save(update_fields=["status"])
     else:
         for item in BOMItem.objects.select_related("component_product").filter(product=order.product):
             required = order.quantity * item.quantity_per_unit
-            consume_order_stock(item.component_product, required, f"Order {order.order_number} BOM reservation")
+            consume_order_stock(item.component_product, required, f"Order {order.order_group_code or order.order_number} BOM reservation")
         order.status = "new-order"
         order.save(update_fields=["status"])
         ProductionOrder.objects.create(
-            production_number=f"PROD-{order.order_number}", product=order.product,
+            production_number=f"PROD-{order.order_group_code or order.order_number}", product=order.product,
             customer_name=order.customer_name, quantity=order.quantity, status="in-progress",
             order=order, materials_reserved=True
         )
-    Notification.objects.create(title="New order created", message=f"{order.order_number} — {order.product.name} x {order.quantity} for {order.customer_name}. Status: {order.status.replace('-', ' ')}.", kind="order")
+    Notification.objects.create(title="New order created", message=f"{order.order_group_code or order.order_number} — {order.product.name} x {order.quantity} for {order.customer_name}. Status: {order.status.replace('-', ' ')}.", kind="order")
     return availability
