@@ -37,6 +37,7 @@ class StockMovement(models.Model):
 
 class Order(models.Model):
     order_number=models.CharField(max_length=50,unique=True)
+    order_group_code=models.CharField(max_length=4,db_index=True,blank=True,default="",help_text="Shared four-character reference for all product lines created in one submission.")
     order_type=models.CharField(max_length=20,default="semi-finished")
     customer_name=models.CharField(max_length=160)
     customer_email=models.EmailField(blank=True)
