@@ -1,208 +1,250 @@
-# BUSINESS SERVICES: stock changes and other operations live here so views stay simple.
-from django.db import transaction
-from django.utils import timezone
-from datetime import timedelta
-from .models import Inventory,StockMovement,Product
-@transaction.atomic
-def create_product(data):
-    """Create a product and its one-to-one inventory balance in one transaction."""
-    qty=Decimal(str(data.pop("quantity",0) or 0))
-    if not qty.is_finite() or qty < 0:
-        raise ValueError("Opening stock quantity cannot be negative.")
-    # Liner type is optional, just like colour, size and thickness.
-    # Normalize a missing or whitespace-only value to an empty string so the
-    # product can be created without forcing a placeholder value.
-    liner_type = str(data.get("liner_type") or "").strip()
-    if len(liner_type) > 120:
-        raise ValueError("Liner Type must be 120 characters or fewer.")
-    data["liner_type"] = liner_type
-    for field_name in ("minimum_stock", "thickness"):
-        raw=data.get(field_name)
-        if raw not in (None, ""):
-            value=Decimal(str(raw))
-            if not value.is_finite() or value < 0:
-                raise ValueError(f"{field_name.replace('_', ' ').title()} cannot be negative.")
-    product=Product.objects.create(**data)
-    Inventory.objects.create(product=product,quantity=qty)
-    if qty: StockMovement.objects.create(product=product,quantity_change=qty,quantity_after=qty,movement_type="opening")
-    return product
-@transaction.atomic
-def adjust_stock(product_id,delta,note=""):
-    """Apply a manual stock delta and record the resulting balance in the ledger."""
-    delta=Decimal(str(delta))
-    inv=Inventory.objects.select_for_update().get(product_id=product_id)
-    new=inv.quantity+delta
-    if new<0: raise ValueError("Stock cannot become negative")
-    inv.quantity=new; inv.save()
-    StockMovement.objects.create(product=inv.product,quantity_change=delta,quantity_after=new,note=note)
-    return inv
+"""Order notifications through SMTP email and the WhatsApp Cloud API.
+
+Credentials are read from environment variables; never commit real credentials.
+Notifications are best-effort: an external provider outage does not undo an order.
+"""
+
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+import threading
+
+from django.conf import settings
+from django.core.mail import EmailMessage
+from django.db import close_old_connections
 
 
-from decimal import Decimal
-from django.db import transaction
-from django.utils import timezone
-from datetime import timedelta
+def _send_vendor_email(order):
+    """Email the customer and CC the additional addresses supplied on the order."""
 
-@transaction.atomic
-def receive_stock(product, quantity, vendor="", batch_code="", unit_cost=0, received_date=None, expiry_date=None, reference=""):
-    """Receive stock into a new batch and update the live inventory balance."""
-    quantity=Decimal(str(quantity))
-    if quantity <= 0:
-        raise ValueError("Quantity must be greater than zero.")
-    received_date=received_date or timezone.localdate()
-    batch_code=batch_code or f"BATCH-{timezone.now():%Y%m%d%H%M%S}-{product.id}"
-    batch=InventoryBatch.objects.create(
-        product=product,batch_code=batch_code,received_date=received_date,
-        vendor=vendor,expiry_date=expiry_date,quantity=quantity,
-        remaining_quantity=quantity,unit_cost=Decimal(str(unit_cost or 0)))
-    inv=Inventory.objects.select_for_update().get(product=product)
-    inv.quantity += quantity
-    inv.save(update_fields=["quantity","updated_at"])
-    StockMovement.objects.create(product=product,quantity_change=quantity,quantity_after=inv.quantity,movement_type="inward",note=reference)
-    WarehouseTransaction.objects.create(product=product,transaction_type="inward",quantity=quantity,reference=reference,notes=f"Batch {batch.batch_code}")
-    return batch
+    recipients = getattr(order, "vendor_emails", None) or []
 
-@transaction.atomic
-def consume_fifo(product, quantity, reference=""):
-    """Consume the oldest available stock batches first and return the batch allocations."""
-    quantity=Decimal(str(quantity))
-    if quantity <= 0:
-        raise ValueError("Quantity must be greater than zero.")
-    inv=Inventory.objects.select_for_update().get(product=product)
-    if inv.quantity < quantity:
-        raise ValueError(f"Insufficient stock. Available: {inv.quantity}")
-    remaining=quantity
-    allocations=[]
-    batches=InventoryBatch.objects.select_for_update().filter(
-        product=product,remaining_quantity__gt=0).order_by("received_date","id")
-    for batch in batches:
-        if remaining <= 0: break
-        used=min(batch.remaining_quantity,remaining)
-        batch.remaining_quantity-=used
-        batch.save(update_fields=["remaining_quantity"])
-        allocations.append({"batch":batch.batch_code,"quantity":str(used),"received_date":str(batch.received_date)})
-        remaining-=used
-    if remaining>0:
-        raise ValueError("FIFO batch records do not contain enough stock.")
-    inv.quantity-=quantity
-    inv.save(update_fields=["quantity","updated_at"])
-    StockMovement.objects.create(product=product,quantity_change=-quantity,quantity_after=inv.quantity,movement_type="fifo-consumption",note=reference)
-    WarehouseTransaction.objects.create(product=product,transaction_type="pick",quantity=quantity,reference=reference,notes="FIFO consumption")
-    return allocations
+    if not recipients and order.vendor_email:
+        recipients = [order.vendor_email]
 
-def stock_health():
-    from .models import Product,Inventory,InventoryBatch
-    rows=Inventory.objects.select_related("product")
-    low=[x for x in rows if x.quantity <= x.product.minimum_stock]
-    dead=[x for x in rows if x.quantity > 0 and not x.product.movements.filter(created_at__gte=timezone.now()-timedelta(days=90)).exists()]
-    expiring=InventoryBatch.objects.filter(remaining_quantity__gt=0,expiry_date__isnull=False,expiry_date__lte=timezone.localdate()+timedelta(days=30)).count()
-    return {"low_stock":len(low),"dead_stock":len(dead),"near_expiry":expiring}
+    def clean(values):
+        return list(dict.fromkeys(
+            str(value).strip()
+            for value in values
+            if str(value or "").strip()
+        ))
 
+    cc_emails = clean(recipients)
+    customer_email = (order.customer_email or "").strip()
 
-@transaction.atomic
-def complete_production(job):
-    """Complete production, consume BOM components by FIFO, then add finished stock."""
-    if job.status == "completed":
-        return job, []
-    allocations=[]
-    if not job.materials_reserved:
-        for item in job.product.bom_items.select_related("component_product").all():
-            required=Decimal(str(job.quantity))*Decimal(str(item.quantity_per_unit))
-            allocations.append({
-                "component": item.component_product.name,
-                "quantity": str(required),
-                "batches": consume_order_stock(item.component_product, required, f"Production {job.production_number}")
-            })
-    job.status="completed"
-    job.produced_quantity=job.quantity
-    job.completed_at=timezone.now()
-    job.save()
-    receive_stock(job.product,job.quantity,vendor="Production",batch_code=f"PROD-{job.production_number}",
-                  reference=job.production_number)
-    if job.order_id:
-        job.order.status = "packed"
-        job.order.save(update_fields=["status"])
-        Notification.objects.create(title="Production completed", message=f"{job.order.order_group_code or job.order.order_number} is produced and ready to pack/dispatch.", kind="success")
-    return job, allocations
+    # When no customer address is supplied, send the message to the configured
+    # company mailbox so CC recipients can still receive the order notification.
+    to_emails = (
+        [customer_email]
+        if customer_email
+        else [settings.DEFAULT_FROM_EMAIL]
+    )
 
+    cc_emails = [
+        address
+        for address in cc_emails
+        if address.lower() not in {
+            item.lower() for item in to_emails
+        }
+    ]
 
-from .models import BOMItem, InventoryBatch, WarehouseTransaction, ProductionOrder, Notification, Order
+    if not customer_email and not cc_emails:
+        return {
+            "status": "skipped",
+            "detail": "No customer or CC email recipients supplied."
+        }
 
-def order_availability(product, quantity, order_type="semi-finished"):
-    """Return a live availability breakdown used by the order form and create endpoint."""
-    quantity = Decimal(str(quantity))
-    if quantity <= 0:
-        raise ValueError("Order quantity must be greater than zero.")
-    inv = Inventory.objects.filter(product=product).first()
-    finished_available = inv.quantity if inv else Decimal("0")
-    if str(order_type).strip().lower() in {"finished", "readymade"}:
-        return {"available": finished_available >= quantity, "order_type": order_type,
-                "finished_stock": str(finished_available), "required": str(quantity),
-                "unit": product.unit, "materials": [],
-                "message": "Finished stock is available." if finished_available >= quantity else f"Insufficient finished stock. Available: {finished_available} {product.unit}."}
-    items = list(BOMItem.objects.select_related("component_product").filter(product=product))
-    if not items:
-        return {"available": False, "order_type": order_type, "finished_stock": str(finished_available),
-                "required": str(quantity), "unit": product.unit, "materials": [],
-                "message": "No BOM is configured for this product. Add its materials in BOM before creating a manufactured order."}
-    materials = []
-    enough = True
-    for item in items:
-        component_inventory = Inventory.objects.filter(product=item.component_product).first()
-        available = component_inventory.quantity if component_inventory else Decimal("0")
-        required = quantity * item.quantity_per_unit
-        sufficient = available >= required
-        enough = enough and sufficient
-        materials.append({"product": item.component_product_id, "name": item.component_product.name,
-                          "required": str(required), "available": str(available),
-                          "unit": item.unit or item.component_product.unit, "sufficient": sufficient})
-    return {"available": enough, "order_type": order_type, "finished_stock": str(finished_available),
-            "required": str(quantity), "unit": product.unit, "materials": materials,
-            "message": "All BOM materials are available." if enough else "Insufficient raw material. The order was not created."}
+    if not settings.EMAIL_HOST or not settings.DEFAULT_FROM_EMAIL:
+        return {
+            "status": "not_configured",
+            "detail": "Configure SMTP settings in Backend/.env."
+        }
 
-@transaction.atomic
-def consume_order_stock(product, quantity, reference):
-    """Consume inventory atomically; use FIFO batches when they cover the requested quantity."""
-    quantity = Decimal(str(quantity))
-    inv = Inventory.objects.select_for_update().get(product=product)
-    if inv.quantity < quantity:
-        raise ValueError(f"Insufficient stock for {product.name}. Available: {inv.quantity} {product.unit}.")
-    batch_total = InventoryBatch.objects.select_for_update().filter(product=product, remaining_quantity__gt=0).aggregate(total=__import__('django.db.models', fromlist=['Sum']).Sum('remaining_quantity'))['total'] or Decimal('0')
-    fifo_qty = min(quantity, batch_total)
-    if fifo_qty > 0:
-        consume_fifo(product, fifo_qty, reference)
-    remaining = quantity - fifo_qty
-    if remaining > 0:
-        inv = Inventory.objects.select_for_update().get(product=product)
-        if inv.quantity < remaining:
-            raise ValueError(f"Insufficient stock for {product.name}.")
-        inv.quantity -= remaining
-        inv.save(update_fields=["quantity", "updated_at"])
-        StockMovement.objects.create(product=product, quantity_change=-remaining, quantity_after=inv.quantity, movement_type="order-consumption", note=reference)
-        WarehouseTransaction.objects.create(product=product, transaction_type="pick", quantity=remaining, reference=reference, notes="Order stock consumption (unbatched stock)")
-    return Inventory.objects.get(product=product)
+    subject = f"New SEAON order: {order.order_group_code or order.order_number}"
 
-@transaction.atomic
-def create_order_workflow(order):
-    """Validate, reserve/consume stock, and send manufactured orders to production."""
-    availability = order_availability(order.product, order.quantity, order.order_type)
-    if not availability["available"]:
-        Notification.objects.create(title="Order blocked: insufficient stock", message=f"{order.customer_name}: {order.product.name} x {order.quantity}. {availability['message']}", kind="warning")
-        raise ValueError(availability["message"])
-    if str(order.order_type).strip().lower() in {"finished", "readymade"}:
-        consume_order_stock(order.product, order.quantity, f"Order {order.order_group_code or order.order_number}")
-        order.status = "new-order"
-        order.save(update_fields=["status"])
-    else:
-        for item in BOMItem.objects.select_related("component_product").filter(product=order.product):
-            required = order.quantity * item.quantity_per_unit
-            consume_order_stock(item.component_product, required, f"Order {order.order_group_code or order.order_number} BOM reservation")
-        order.status = "new-order"
-        order.save(update_fields=["status"])
-        ProductionOrder.objects.create(
-            production_number=f"PROD-{order.order_group_code or order.order_number}", product=order.product,
-            customer_name=order.customer_name, quantity=order.quantity, status="in-progress",
-            order=order, materials_reserved=True
+    # IMPORTANT: Use actual newline characters (\n), not escaped backslashes (\\n).
+    message = (
+        "Hello,\n\n"
+        "A new order has been created in SEAON ERP.\n\n"
+        f"Order number: {order.order_group_code or order.order_number}\n"
+        f"Customer: {order.customer_name}\n"
+        f"Product: {order.product.name}\n"
+        f"SKU: {order.product.sku}\n"
+        f"Quantity: {order.quantity} {order.product.unit}\n"
+        f"Order type: {order.order_type}\n"
+        f"Status: {order.status}\n"
+        f"Created at: {order.created_at:%Y-%m-%d %H:%M}\n"
+        f"Notes: {order.notes or 'None'}\n\n"
+        "Please confirm availability and the expected delivery date.\n\n"
+        "Regards,\n"
+        "SEAON ERP"
+    )
+
+    try:
+        email = EmailMessage(
+            subject=subject,
+            body=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=to_emails,
+            cc=cc_emails,
         )
-    Notification.objects.create(title="New order created", message=f"{order.order_group_code or order.order_number} — {order.product.name} x {order.quantity} for {order.customer_name}. Status: {order.status.replace('-', ' ')}.", kind="order")
-    return availability
+
+        sent = email.send(fail_silently=False)
+
+        return {
+            "status": "sent" if sent else "failed",
+            "detail": (
+                "Email accepted by SMTP."
+                if sent
+                else "SMTP did not send the email."
+            ),
+            "recipient_count": len(to_emails) + len(cc_emails),
+        }
+
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "detail": (
+                f"Email provider error: {exc.__class__.__name__}. "
+                "Check SMTP configuration."
+            )
+        }
+
+
+def _send_vendor_whatsapp(order):
+    """Send the order notification through WhatsApp Cloud API."""
+
+    recipient = re.sub(r"[^0-9]", "", order.vendor_whatsapp or "")
+
+    if not recipient:
+        return {
+            "status": "skipped",
+            "detail": "No vendor WhatsApp number supplied."
+        }
+
+    token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
+    phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+    api_version = os.getenv("WHATSAPP_API_VERSION", "v23.0").strip()
+
+    if not token or not phone_number_id:
+        return {
+            "status": "not_configured",
+            "detail": "Configure WhatsApp Cloud API credentials in .env."
+        }
+
+    text = (
+        f"SEAON ERP: New order {order.order_group_code or order.order_number}\n\n"
+        f"Customer: {order.customer_name}\n"
+        f"Product: {order.product.name}\n"
+        f"SKU: {order.product.sku}\n"
+        f"Quantity: {order.quantity} {order.product.unit}\n"
+        f"Type: {order.order_type}\n"
+        f"Status: {order.status}\n"
+        f"Notes: {order.notes or 'None'}"
+    )
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": recipient,
+        "type": "text",
+        "text": {
+            "preview_url": False,
+            "body": text,
+        }
+    }
+
+    url = (
+        f"https://graph.facebook.com/"
+        f"{api_version}/{phone_number_id}/messages"
+    )
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        }
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=12) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+            if response.status in (200, 201) and data.get("messages"):
+                return {
+                    "status": "sent",
+                    "detail": "WhatsApp API accepted the message."
+                }
+
+            return {
+                "status": "failed",
+                "detail": "WhatsApp API did not confirm delivery."
+            }
+
+    except urllib.error.HTTPError as exc:
+        # Do not expose provider response bodies, which can contain sensitive details.
+        return {
+            "status": "failed",
+            "detail": (
+                f"WhatsApp API returned HTTP {exc.code}. "
+                "Check recipient, token, permissions and message policy."
+            )
+        }
+
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "detail": (
+                f"WhatsApp provider error: {exc.__class__.__name__}. "
+                "Check network and configuration."
+            )
+        }
+
+
+def notify_vendor_for_order(order):
+    """Attempt both channels and return a safe status summary."""
+
+    return {
+        "email": _send_vendor_email(order),
+        "whatsapp": _send_vendor_whatsapp(order),
+    }
+
+
+def enqueue_order_notifications(order_id):
+    """Run external notifications after the order transaction commits.
+
+    A daemon worker keeps SMTP/WhatsApp network latency out of the create-order
+    HTTP request. Database connections are closed in the worker.
+    """
+
+    from .models import Order
+
+    def worker():
+        close_old_connections()
+
+        try:
+            order = (
+                Order.objects
+                .select_related("product")
+                .get(pk=order_id)
+            )
+
+            notify_vendor_for_order(order)
+
+        except Exception:
+            # External notification failure must never affect the saved order.
+            pass
+
+        finally:
+            close_old_connections()
+
+    threading.Thread(
+        target=worker,
+        name=f"order-notifications-{order_id}",
+        daemon=True,
+    ).start()
