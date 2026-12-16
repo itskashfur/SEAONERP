@@ -133,7 +133,7 @@ const API = {
   orders: {
     list: () => API.request("/orders/"),
     create: (data) => API.request("/orders/", { method: "POST", body: JSON.stringify(data) }),
-    accept: (id) => API.request(`/orders/${id}/accept/`, { method: "POST" }),
+    accept: (id, linkInventory = true) => API.request(`/orders/${id}/accept/`, { method: "POST", body: JSON.stringify({ link_inventory: linkInventory }) }),
     // Reject a received order and persist the supplied reason.
     reject: (id, reason) =>
       API.request(`/orders/${id}/reject/`, {
