@@ -981,7 +981,7 @@ function editProduct(id) {
             ${group ? `
               <div class="field">
                 <label>Quantity</label>
-                <input type="number" min="0.0001" step="any" data-line-quantity="${line.id}" value="${esc(line.quantity)}" required>
+                <input type="number" min="0.1" step="any" data-line-quantity="${line.id}" value="${esc(line.quantity)}" required>
               </div>
               <div class="field">
                 <label>Priority</label>
