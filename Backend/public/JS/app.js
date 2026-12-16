@@ -828,7 +828,7 @@ function editProduct(id) {
                     rawType === "readymade" ? "Finished" :
                     o.order_type || "—";
 
-                const productDetails = productDisplay(o);
+                const productDetails = productDisplay(o, { compact: true, hideName: true, quantityWithUnit: true });
 
                 return `
                     <tr>
@@ -1001,6 +1001,7 @@ function editProduct(id) {
         area.querySelectorAll(".order-product-picker").forEach(picker => {
           if (String(picker.dataset.productPicker) === String(exceptId)) return;
           picker.classList.remove("is-open");
+          picker.closest(".order-line-card")?.classList.remove("has-open-product-picker");
           const menu = picker.querySelector(".order-product-picker-menu");
           const input = picker.querySelector("[data-line-product]");
           const toggle = picker.querySelector("[data-product-toggle]");
@@ -1024,6 +1025,7 @@ function editProduct(id) {
         });
         menu.hidden = false;
         picker.classList.add("is-open");
+        picker.closest(".order-line-card")?.classList.add("has-open-product-picker");
         input.setAttribute("aria-expanded", "true");
         toggle.setAttribute("aria-expanded", "true");
         menu.dataset.empty = visibleCount ? "false" : "true";
@@ -1959,12 +1961,21 @@ function productDisplay(item, options = {}) {
         item?.color || item?.colour,
         item?.liner_type || item?.liner || item?.type,
         item?.size,
-        item?.thickness,
-        item?.unit
+        item?.thickness
     ].filter(value => value !== null && value !== undefined && String(value).trim() !== "");
+    const quantity = item?.quantity;
+    const unit = String(item?.unit || "").trim();
+    if (options.quantityWithUnit && unit) {
+        const quantityText = quantity !== null && quantity !== undefined && String(quantity).trim() !== ""
+            ? `${quantity} ${unit}`
+            : unit;
+        attributes.push(quantityText);
+    } else if (unit) {
+        attributes.push(unit);
+    }
     const tags = attributes.map(value => `<span class="erp-product-tag">${esc(value)}</span>`).join("");
     return `<div class="erp-product-card${options.compact ? " compact" : ""}">
-        <strong class="erp-product-name">${esc(name)}</strong>
+        ${options.hideName ? "" : `<strong class="erp-product-name">${esc(name)}</strong>`}
         ${tags ? `<div class="erp-product-tags">${tags}</div>` : ""}
     </div>`;
 }
