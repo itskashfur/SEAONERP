@@ -80,6 +80,7 @@ class OrderSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     size=serializers.CharField(source="product.size",read_only=True)
     color=serializers.CharField(source="product.color",read_only=True)
     received_status=serializers.CharField(read_only=True)
+    order_group_code=serializers.CharField(read_only=True)
 
     def validate(self, attrs):
         """Normalize multiple recipients and preserve compatibility with vendor_email."""
@@ -154,6 +155,7 @@ class ReturnSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     non_negative_fields = ("return_quantity",)
     positive_fields = ("return_quantity",)
     order_number=serializers.CharField(source="order.order_number",read_only=True)
+    order_group_code=serializers.CharField(source="order.order_group_code",read_only=True)
     customer_name=serializers.CharField(source="order.customer_name",read_only=True)
     product_name=serializers.CharField(source="order.product.name",read_only=True)
     class Meta:
@@ -175,6 +177,7 @@ class BrandSettingsSerializer(serializers.ModelSerializer):
 
 class DeliveryChallanSerializer(serializers.ModelSerializer):
     order_number = serializers.CharField(source="order.order_number", read_only=True)
+    order_group_code = serializers.CharField(source="order.order_group_code", read_only=True)
     product_name = serializers.CharField(source="order.product.name", read_only=True)
     ordered_quantity = serializers.DecimalField(source="order.quantity", max_digits=14, decimal_places=4, read_only=True)
     dispatched_quantity = serializers.DecimalField(source="order.dispatched_quantity", max_digits=14, decimal_places=4, read_only=True)
@@ -189,9 +192,9 @@ class DeliveryChallanSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DeliveryChallan
-        fields = ["id", "challan_number", "order", "order_number", "product_name", "customer_name",
+        fields = ["id", "challan_number", "order", "order_number", "order_group_code", "product_name", "customer_name",
                   "quantity", "ordered_quantity", "dispatched_quantity", "remaining_quantity", "unit",
                   "priority", "status", "document_data", "issued_at", "printed_at", "completed_at", "order_created_at"]
-        read_only_fields = ["id", "challan_number", "order", "order_number", "product_name", "customer_name",
+        read_only_fields = ["id", "challan_number", "order", "order_number", "order_group_code", "product_name", "customer_name",
                             "ordered_quantity", "dispatched_quantity", "remaining_quantity", "unit", "priority", "status",
                             "issued_at", "printed_at", "completed_at", "order_created_at"]
