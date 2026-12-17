@@ -78,15 +78,32 @@ document.addEventListener("DOMContentLoaded", async()=>{
   if(adminLink && !["super-admin","admin"].includes(role)) adminLink.classList.add("hidden");
   const perms=Auth.user()?.permissions||[];
   const can=(code)=>perms.includes("*")||perms.includes(code);
+  const canAny=(...codes)=>codes.some(can);
+  const dcCanRead=()=>canAny("delivery_challan.view","delivery_challan.overview","delivery_challan.create","delivery_challan.manage");
+  const dcCanSeeLive=()=>canAny("delivery_challan.overview","delivery_challan.create","delivery_challan.manage");
+  const dcCanCreate=()=>canAny("delivery_challan.create","delivery_challan.manage");
+  const receivedCanAccepted=()=>canAny("received_orders.view_accepted","received_orders.manage","orders.approve");
+  const receivedCanRejected=()=>canAny("received_orders.view_rejected","received_orders.manage","orders.approve");
+  const receivedCanReceived=()=>canAny("received_orders.view_received","received_orders.actions","received_orders.manage","orders.approve");
+  const receivedCanActions=()=>canAny("received_orders.actions","received_orders.manage","orders.approve");
+  const receivedCanAccess=()=>receivedCanAccepted()||receivedCanRejected()||receivedCanReceived()||can("orders.view");
   const menuPermission={
     dashboard:"dashboard.view",notifications:"notifications.view",
-    inventory:"inventory.view",orders:"orders.create","order-list":"orders.view",production:"orders.approve","delivery-challan":"orders.view",
+    inventory:"inventory.view",orders:"orders.create","order-list":"orders.view",production:null,
     bom:"bom.read",warehouse:"warehouse.receive",returns:"returns.view",fifo:"inventory.fifo",reports:"reports.view"
   };
   // Remove the dashboard navigation entirely for users without dashboard.view.
   // This avoids exposing the feature through labels, active states or navigation.
   document.querySelectorAll(".nav-item[data-page]").forEach(btn=>{
     const need=menuPermission[btn.dataset.page];
+    if (btn.dataset.page === "delivery-challan") {
+      if (!dcCanRead()) btn.classList.add("hidden");
+      return;
+    }
+    if (btn.dataset.page === "production") {
+      if (!receivedCanAccess()) btn.classList.add("hidden");
+      return;
+    }
     if(need && !can(need)) {
       if (btn.dataset.page === "dashboard") btn.remove();
       else btn.classList.add("hidden");
@@ -212,12 +229,20 @@ document.addEventListener("DOMContentLoaded", async()=>{
   async function loadPage(page){
     const pagePermission = {
       dashboard:"dashboard.view", inventory:"inventory.view",
-      orders:"orders.create", "order-list":"orders.view", "delivery-challan":"orders.view",
-      production:"orders.approve", bom:"bom.read", warehouse:"warehouse.receive",
+      orders:"orders.create", "order-list":"orders.view",
+      production:null, bom:"bom.read", warehouse:"warehouse.receive",
       returns:"returns.view", fifo:"inventory.fifo", reports:"reports.view",
       notifications:"notifications.view"
     };
     const required = pagePermission[page];
+    if (page === "production" && !receivedCanAccess()) {
+      toast("You do not have permission to access Received Orders.", "error");
+      return;
+    }
+    if (page === "delivery-challan" && !dcCanRead()) {
+      toast("You do not have permission to access this section.", "error");
+      return;
+    }
     if (required && !can(required)) {
       toast("You do not have permission to access this section.", "error");
       const firstAllowed = [...document.querySelectorAll(".nav-item[data-page]")]
@@ -244,15 +269,20 @@ document.addEventListener("DOMContentLoaded", async()=>{
     pageEl.innerHTML=`<div class="card"><div class="empty">Loading ${esc(pageInfo[page][0])}...</div></div>`;
     try{
       if(page==="dashboard")return renderDashboard(await API.dashboard());
-      if(page==="inventory"){state.inventory=await API.inventory.list();state.products=await API.products.list();return renderInventory();}
+      if(page==="inventory"){[state.inventory,state.products]=await Promise.all([API.inventory.list(),API.products.list()]);return renderInventory();}
       if(page==="orders"){state.products=await API.products.list();return renderOrders();}
       if(page==="order-list"){state.orders=await API.orders.list();return renderOrderList();}
-      if(page==="delivery-challan"){state.deliveryChallans=await API.deliveryChallans.list();state.orders=await API.orders.list();return renderDeliveryChallan();}
+      if(page==="delivery-challan"){
+        const challanRequest=API.deliveryChallans.list();
+        const orderRequest=dcCanSeeLive()?API.orders.list():Promise.resolve([]);
+        [state.deliveryChallans,state.orders]=await Promise.all([challanRequest,orderRequest]);
+        return renderDeliveryChallan();
+      }
       if(page==="production"){state.orders=await API.orders.list();return renderReceivedOrders();}
-      if(page==="bom"){state.bom=await API.bom.list();state.products=await API.products.list();return renderBOM();}
-      if(page==="warehouse"){state.warehouse=await API.warehouse.list();state.products=await API.products.list();return renderWarehouse();}
-      if(page==="returns"){state.returns=await API.returns.list();state.orders=await API.orders.list();return renderReturns();}
-      if(page==="fifo"){state.batches=await API.inventory.batches();state.products=await API.products.list();return renderFIFO();}
+      if(page==="bom"){[state.bom,state.products]=await Promise.all([API.bom.list(),API.products.list()]);return renderBOM();}
+      if(page==="warehouse"){[state.warehouse,state.products]=await Promise.all([API.warehouse.list(),API.products.list()]);return renderWarehouse();}
+      if(page==="returns"){[state.returns,state.orders]=await Promise.all([API.returns.list(),API.orders.list()]);return renderReturns();}
+      if(page==="fifo"){[state.batches,state.products]=await Promise.all([API.inventory.batches(),API.products.list()]);return renderFIFO();}
       if(page==="reports")return renderReports(await API.reports());
       if(page==="notifications")return renderNotifications();
     }catch(e){pageEl.innerHTML=`<div class="card"><div class="error-box">${esc(e.message)}</div></div>`;toast(e.message,"error");}
@@ -1259,13 +1289,14 @@ function editProduct(id) {
   }
 
   function renderReceivedOrders(){
-    const canAccept = can("orders.approve") || can("*");
+    const canAccept = receivedCanActions();
+    const showReceived = receivedCanReceived();
+    const showAccepted = receivedCanAccepted();
+    const showRejected = receivedCanRejected();
     const allOrders = state.orders || [];
     const pending = allOrders.filter(o => o.status === "pending-acceptance");
     const accepted = allOrders.filter(o => o.received_status === "accepted" && o.status !== "pending-acceptance");
     const rejected = allOrders.filter(o => o.received_status === "rejected" || o.status === "rejected");
-    // Product attributes come from the same Product record used by Create Order and Live Order.
-    // Render them directly in the Received Orders row so the product information is immediately visible.
     const productCell = o => productDisplay(o);
     const rows = (items, mode) => items.length ? items.map(o => `<tr>
       <td>${date(o.created_at)}</td><td><span class="received-order-number-text">${esc((o.order_group_code || String(o.order_number || "").slice(-4)))}</span></td>
@@ -1273,10 +1304,17 @@ function editProduct(id) {
       <td>${badge(mode === "rejected" ? "Rejected" : mode === "accepted" ? "Accepted" : "Pending")}</td>
       <td>${mode === "pending" && canAccept ? `<div class="action-buttons"><button class="btn primary small" data-accept-order="${o.id}">Accept</button><button class="btn danger small" data-reject-order="${o.id}">Reject</button></div>` : "—"}</td>
       </tr>`).join("") : `<tr><td colspan="7">${empty(mode === "pending" ? "No new received orders." : `No ${mode} orders yet.`)}</td></tr>`;
-    pageEl.innerHTML = `<section class="card"><div class="section-head"><div><h2>Received Orders</h2><p class="muted">Accept incoming orders or reject them with a reason.</p></div></div>
-      <div class="tabs received-tabs"><button class="tab active" data-received-tab="pending">Received Orders (${pending.length})</button><button class="tab" data-received-tab="accepted">Accepted Orders (${accepted.length})</button><button class="tab" data-received-tab="rejected">Rejected History (${rejected.length})</button></div>
-      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedRows">${rows(pending,"pending")}</tbody></table></div></section>`;
-    const renderTab = mode => { const list = mode === "accepted" ? accepted : mode === "rejected" ? rejected : pending; $("#receivedRows").innerHTML = rows(list,mode); pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.classList.toggle("active",b.dataset.receivedTab===mode)); bindRows(); };
+
+    const tabs = [
+      ...(showReceived ? [`<button class="tab" data-received-tab="pending">Received Orders (${pending.length})</button>`] : []),
+      ...(showAccepted ? [`<button class="tab" data-received-tab="accepted">Accepted Orders (${accepted.length})</button>`] : []),
+      ...(showRejected ? [`<button class="tab" data-received-tab="rejected">Rejected History (${rejected.length})</button>`] : [])
+    ];
+    const initialMode = showReceived ? "pending" : showAccepted ? "accepted" : "rejected";
+    pageEl.innerHTML = `<section class="card"><div class="section-head"><div><h2>Received Orders</h2><p class="muted">Review incoming orders and their acceptance history.</p></div></div>
+      <div class="tabs received-tabs">${tabs.join("")}</div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedRows">${rows(initialMode === "accepted" ? accepted : initialMode === "rejected" ? rejected : pending,initialMode)}</tbody></table></div></section>`;
+
     const bindRows = () => {
       pageEl.querySelectorAll("[data-accept-order]").forEach(b=>b.onclick=()=>{
         const order = pending.find(item => String(item.id) === String(b.dataset.acceptOrder));
@@ -1286,45 +1324,34 @@ function editProduct(id) {
           <div class="received-accept-summary">
             <div class="muted">Order ${esc(order.order_group_code || order.order_number || "")}</div>
             <div class="received-accept-product">${productDetails}</div>
-            <div class="received-accept-meta">
-              <span><strong>Quantity:</strong> ${num(order.quantity,4)} ${esc(order.unit || "")}</span>
-              <span><strong>Priority:</strong> ${esc(String(order.priority || "normal").toUpperCase())}</span>
-            </div>
+            <div class="received-accept-meta"><span><strong>Quantity:</strong> ${num(order.quantity,4)} ${esc(order.unit || "")}</span><span><strong>Priority:</strong> ${esc(String(order.priority || "normal").toUpperCase())}</span></div>
           </div>
           <form id="receivedAcceptForm">
-            <label class="received-inventory-choice">
-              <input type="checkbox" id="receivedLinkInventory" checked>
-              <span class="received-inventory-switch" aria-hidden="true"></span>
-              <span><strong>Link inventory</strong><small>When enabled, the normal stock/BOM workflow will run during acceptance.</small></span>
-            </label>
+            <label class="received-inventory-choice"><input type="checkbox" id="receivedLinkInventory" checked><span class="received-inventory-switch" aria-hidden="true"></span><span><strong>Link inventory</strong><small>When enabled, the normal stock/BOM workflow will run during acceptance.</small></span></label>
             <p class="muted received-inventory-hint">Turn this off to accept the order without changing inventory quantities, batches, or stock movements.</p>
-            <div class="form-actions received-accept-actions">
-              <button type="button" class="btn" data-close>Cancel</button>
-              <button type="submit" class="btn primary" id="confirmReceivedAccept">Accept Order</button>
-            </div>
+            <div class="form-actions received-accept-actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="confirmReceivedAccept">Accept Order</button></div>
           </form>`);
         const form = dialog.querySelector("#receivedAcceptForm");
         form.onsubmit = async event => {
           event.preventDefault();
           const confirm = dialog.querySelector("#confirmReceivedAccept");
           const linkInventory = dialog.querySelector("#receivedLinkInventory").checked;
-          confirm.disabled = true;
-          confirm.textContent = "Accepting…";
-          try {
-            await API.orders.accept(order.id, linkInventory);
-            dialog.remove();
-            toast(linkInventory ? "Order accepted with inventory linked." : "Order accepted without changing inventory.");
-            await loadPage("production");
-          } catch (error) {
-            toast(error.message || "Could not accept order.", "error");
-            confirm.disabled = false;
-            confirm.textContent = "Accept Order";
-          }
+          confirm.disabled = true; confirm.textContent = "Accepting…";
+          try { await API.orders.accept(order.id, linkInventory); dialog.remove(); toast(linkInventory ? "Order accepted with inventory linked." : "Order accepted without changing inventory."); await loadPage("production"); }
+          catch (error) { toast(error.message || "Could not accept order.", "error"); confirm.disabled = false; confirm.textContent = "Accept Order"; }
         };
       });
       pageEl.querySelectorAll("[data-reject-order]").forEach(b=>b.onclick=async()=>{const reason=prompt("Enter the reason for rejecting this order:");if(reason===null)return;if(!reason.trim()){toast("Rejection reason is required.","error");return;}b.disabled=true;try{await API.orders.reject(b.dataset.rejectOrder,reason.trim());toast("Order rejected and saved in history.");await loadPage("production");}catch(e){toast(e.message,"error");b.disabled=false;}});
     };
-    pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.onclick=()=>renderTab(b.dataset.receivedTab)); bindRows();
+    const renderTab = mode => {
+      const list = mode === "accepted" ? accepted : mode === "rejected" ? rejected : pending;
+      $("#receivedRows").innerHTML = rows(list,mode);
+      pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.classList.toggle("active",b.dataset.receivedTab===mode));
+      bindRows();
+    };
+    pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.onclick=()=>renderTab(b.dataset.receivedTab));
+    pageEl.querySelector(`[data-received-tab="${initialMode}"]`)?.classList.add("active");
+    bindRows();
   }
 
   function renderDeliveryChallan(){
@@ -1335,19 +1362,19 @@ function editProduct(id) {
     const selected = new Map();
     const selectedOrders = new Set();
     const qtyByOrder = new Map();
-    let activeTab = "live";
+    let activeTab = dcCanSeeLive() ? "live" : "saved";
     const fmt = n => Number(n || 0).toLocaleString(undefined,{maximumFractionDigits:4});
     const remaining = o => Math.max(0, Number(o.quantity||0)-Number(o.dispatched_quantity||0));
     const priorityBadge = p => `<span class="dc-priority ${esc(String(p||"normal").toLowerCase())}">${esc(String(p||"normal").toUpperCase())}</span>`;
     const detailLine = o => o.notes ? `<div class="dc-details"><span>Note: ${esc(o.notes)}</span></div>` : "";
     pageEl.innerHTML = `
       <section class="card dc-shell">
-        <div class="dc-tabs"><button class="dc-tab active" data-dc-tab="live">Live Delivery Challan</button><button class="dc-tab" data-dc-tab="saved">Saved Challan</button></div>
-        <div id="dc-live-panel">
-          <div class="table-wrap"><table class="data-table dc-table"><thead><tr><th><input type="checkbox" id="dc-select-all" aria-label="Select all orders"></th><th>DATE</th><th>ORD</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>QTY</th></tr></thead><tbody id="dc-live-rows"></tbody></table></div>
-          <div class="dc-footer"><span class="muted" id="dc-selection-hint">Select an order first, then select its product.</span><div><button class="btn" id="dc-show" disabled>SHOW DC</button> <button class="btn primary" id="dc-print" disabled>PRINT DC</button></div></div>
+        <div class="dc-tabs">${dcCanSeeLive()?`<button class="dc-tab ${activeTab==="live"?"active":""}" data-dc-tab="live">Live Delivery Challan</button>`:""}<button class="dc-tab ${activeTab==="saved"?"active":""}" data-dc-tab="saved">Saved Challan</button></div>
+        <div id="dc-live-panel" ${dcCanSeeLive()&&activeTab==="live"?"":"hidden"}>
+          <div class="table-wrap"><table class="data-table dc-table"><thead><tr>${dcCanCreate()?'<th><input type="checkbox" id="dc-select-all" aria-label="Select all orders"></th>':""}<th>DATE</th><th>ORD</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>QTY</th></tr></thead><tbody id="dc-live-rows"></tbody></table></div>
+          ${dcCanCreate()?`<div class="dc-footer"><span class="muted" id="dc-selection-hint">Select an order first, then select its product.</span><div><button class="btn" id="dc-show" disabled>SHOW DC</button> <button class="btn primary" id="dc-print" disabled>PRINT DC</button></div></div>`:""}
         </div>
-        <div id="dc-saved-panel" hidden><div class="table-wrap"><table class="data-table dc-table"><thead><tr><th>Order Date</th><th>Created Date</th><th>Product</th><th>Qty Sent</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead><tbody id="dc-saved-rows"></tbody></table></div></div>
+        <div id="dc-saved-panel" ${activeTab==="saved"?"":"hidden"}><div class="table-wrap"><table class="data-table dc-table"><thead><tr><th>Order Date</th><th>Created Date</th><th>Product</th><th>Qty Sent</th><th>Status</th><th>Priority</th>${dcCanCreate()?"<th>Actions</th>":""}</tr></thead><tbody id="dc-saved-rows"></tbody></table></div></div>
       </section>`;
 
     const renderLive = () => {
@@ -1355,15 +1382,18 @@ function editProduct(id) {
       body.innerHTML = liveOrders.length ? liveOrders.map(o => {
         const id=String(o.id), orderChecked=selectedOrders.has(id), checked=selected.has(id), qty=qtyByOrder.get(id)||Math.max(1,remaining(o));
         const max=remaining(o);
-        return `<tr class="dc-order-row"><td><input type="checkbox" data-dc-order="${id}" ${orderChecked?"checked":""}></td><td>${date(o.created_at)}</td><td><b>${esc(o.order_group_code || o.order_number || "—")}</b></td><td><label class="dc-product-choice"><input type="checkbox" data-dc-product="${id}" ${checked?"checked":""} ${orderChecked?"":"disabled"}> ${productDisplay(o)}</label>${detailLine(o)}</td><td>${badge(o.status||"Packed")}</td><td>${priorityBadge(o.priority)}</td><td><div class="dc-qty"><button data-dc-minus="${id}" ${!checked||qty<=1?"disabled":""}>−</button><b>${fmt(qty)}</b><button data-dc-plus="${id}" ${!checked||qty>=max?"disabled":""}>+</button></div><small class="muted">Remaining: ${fmt(max)} ${esc(o.unit||"")}</small></td></tr>`;
+        return `<tr class="dc-order-row">${dcCanCreate()?`<td><input type="checkbox" data-dc-order="${id}" ${orderChecked?"checked":""}></td>`:""}<td>${date(o.created_at)}</td><td><b>${esc(o.order_group_code || o.order_number || "—")}</b></td><td>${dcCanCreate()?`<label class="dc-product-choice"><input type="checkbox" data-dc-product="${id}" ${checked?"checked":""} ${orderChecked?"":"disabled"}> ${productDisplay(o)}</label>`:productDisplay(o)}${detailLine(o)}</td><td>${badge(o.status||"Packed")}</td><td>${priorityBadge(o.priority)}</td><td>${dcCanCreate()?`<div class="dc-qty"><button data-dc-minus="${id}" ${!checked||qty<=1?"disabled":""}>−</button><b>${fmt(qty)}</b><button data-dc-plus="${id}" ${!checked||qty>=max?"disabled":""}>+</button></div><small class="muted">Remaining: ${fmt(max)} ${esc(o.unit||"")}</small>`:`${fmt(max)} ${esc(o.unit||"")}`}</td></tr>`;
       }).join("") : `<tr><td colspan="7">${empty("No packed orders are currently available for dispatch.")}</td></tr>`;
       body.querySelectorAll("[data-dc-order]").forEach(el=>el.onchange=()=>{const id=el.dataset.dcOrder;if(el.checked){selectedOrders.add(id);}else{selectedOrders.delete(id);selected.delete(id);}renderLive();});
       body.querySelectorAll("[data-dc-product]").forEach(el=>el.onchange=()=>{const id=el.dataset.dcProduct;if(el.checked){selected.set(id,true);qtyByOrder.set(id,Math.max(1,remaining(liveOrders.find(o=>String(o.id)===id))));}else selected.delete(id);renderLive();});
       body.querySelectorAll("[data-dc-minus]").forEach(el=>el.onclick=()=>{const id=el.dataset.dcMinus;qtyByOrder.set(id,Math.max(1,(qtyByOrder.get(id)||1)-1));renderLive();});
       body.querySelectorAll("[data-dc-plus]").forEach(el=>el.onclick=()=>{const id=el.dataset.dcPlus,o=liveOrders.find(x=>String(x.id)===id);qtyByOrder.set(id,Math.min(remaining(o),(qtyByOrder.get(id)||1)+1));renderLive();});
-      const count=selected.size;$("#dc-show").disabled=!count;$("#dc-print").disabled=!count;
-      $("#dc-selection-hint").textContent=count?`${count} order/product selection(s) ready. Quantities cannot exceed remaining ordered quantity.`:"Select an order first, then select its product.";
-      $("#dc-select-all").checked=liveOrders.length>0&&selectedOrders.size===liveOrders.length;
+      const count=selected.size;
+      if (dcCanCreate()) {
+        $("#dc-show").disabled=!count;$("#dc-print").disabled=!count;
+        $("#dc-selection-hint").textContent=count?`${count} order/product selection(s) ready. Quantities cannot exceed remaining ordered quantity.`:"Select an order first, then select its product.";
+      }
+      if ($("#dc-select-all")) $("#dc-select-all").checked=liveOrders.length>0&&selectedOrders.size===liveOrders.length;
     };
     const challanHtml = (data, rows, dcNumber) => {
       const h=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1374,10 +1404,11 @@ function editProduct(id) {
     const printSnapshot=c=>{const d=c.document_data||{};openChallan(d,[{product_name:d.product_name||c.product_name,quantity:c.quantity,unit:d.unit||c.unit,details:[d.product_details?.colour,d.product_details?.size,d.product_details?.thickness,d.product_details?.liner_type].filter(Boolean).join(" · ")}],d.dc_number||c.challan_number,true);};
     const renderSaved = () => {
       const body=$("#dc-saved-rows");
-      body.innerHTML=challans.length?challans.map(c=>`<tr><td>${date(c.order_created_at)}</td><td>${date(c.printed_at||c.issued_at)}</td><td><b>${esc(c.product_name||"—")}</b><div class="muted small">${esc(c.order_group_code || c.order_number || "")} · ${esc(c.challan_number||"")}</div>${c.document_data?.notes?`<small>${esc(c.document_data.notes)}</small>`:""}</td><td>${fmt(c.quantity)} ${esc(c.unit||"")}</td><td>${badge(c.status==="completed"?"Delivered":"Saved")}</td><td>${priorityBadge(c.priority)}</td><td><button class="btn small primary" data-dc-show-saved="${c.id}">SHOW</button></td></tr>`).join(""):`<tr><td colspan="7">${empty("No printed challans yet.")}</td></tr>`;
+      body.innerHTML=challans.length?challans.map(c=>`<tr><td>${date(c.order_created_at)}</td><td>${date(c.printed_at||c.issued_at)}</td><td><b>${esc(c.product_name||"—")}</b><div class="muted small">${esc(c.order_group_code || c.order_number || "")} · ${esc(c.challan_number||"")}</div>${c.document_data?.notes?`<small>${esc(c.document_data.notes)}</small>`:""}</td><td>${fmt(c.quantity)} ${esc(c.unit||"")}</td><td>${badge(c.status==="completed"?"Delivered":"Saved")}</td><td>${priorityBadge(c.priority)}</td>${dcCanCreate()?`<td><button class="btn small primary" data-dc-show-saved="${c.id}">SHOW / PRINT</button></td>`:""}</tr>`).join(""):`<tr><td colspan="${dcCanCreate()?7:6}">${empty("No completed delivery challans yet.")}</td></tr>`;
       body.querySelectorAll("[data-dc-show-saved]").forEach(b=>b.onclick=()=>{const c=challans.find(x=>String(x.id)===b.dataset.dcShowSaved);if(c)printSnapshot(c);});
     };
-    $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
+    if (dcCanSeeLive()) $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
+    if (dcCanCreate()) {
     $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));const data={recipient:"Plot No. 6-3-142, Behind Bharath Petrol Pump, Narsapur 'X' Road, Balanagar, Hyderabad - 500 037, T.S. INDIA",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
     $("#dc-print").onclick=()=>{
       const ids=[...selected.keys()]; if(!ids.length)return;
@@ -1414,8 +1445,10 @@ function editProduct(id) {
         }catch(err){printWindow.close();submit.disabled=false;toast(err.message||"Could not save delivery challan.","error");}
       };
     };
+    }
     document.querySelectorAll("[data-dc-tab]").forEach(b=>b.onclick=()=>{activeTab=b.dataset.dcTab;document.querySelectorAll("[data-dc-tab]").forEach(x=>x.classList.toggle("active",x===b));$("#dc-live-panel").hidden=activeTab!=="live";$("#dc-saved-panel").hidden=activeTab!=="saved";});
-    renderLive();renderSaved();
+    if (dcCanSeeLive()) renderLive();
+    renderSaved();
   }
 
   function renderProduction(){
