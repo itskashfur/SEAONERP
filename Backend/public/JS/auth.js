@@ -10,8 +10,8 @@ window.Auth={
     localStorage.removeItem("seaon_refresh_token");
     localStorage.removeItem("seaon_user");
   },
-  async login(email,password){
-    const data=await API.auth.login(email,password);
+  async login(username,password){
+    const data=await API.auth.login(username,password);
     localStorage.setItem("seaon_access_token",data.access);
     localStorage.setItem("seaon_refresh_token",data.refresh);
     localStorage.setItem("seaon_user",JSON.stringify(data.user));
