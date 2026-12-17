@@ -189,8 +189,48 @@ class InventoryViewSet(viewsets.ReadOnlyModelViewSet):
 
 class OrderViewSet(viewsets.ModelViewSet):
     queryset=Order.objects.select_related("product").order_by("-created_at"); serializer_class=OrderSerializer
+
     def get_permissions(self):
-        self.required_permission="orders.received.view" if self.action == "list" else ("orders.view" if self.action in ("retrieve","availability") else "orders.write"); return [RolePermission()]
+        if self.action == "list":
+            self.required_permission = "received_orders.access"
+        elif self.action in ("accept", "reject"):
+            self.required_permission = "received_orders.actions"
+        elif self.action in ("retrieve", "availability"):
+            self.required_permission = "orders.view"
+        else:
+            self.required_permission = "orders.write"
+        return [RolePermission()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action != "list":
+            return queryset
+
+        # Existing roles using the original Orders permissions keep their
+        # established access. Dedicated Received Orders roles are scoped to
+        # only the tabs explicitly granted by the administrator.
+        role = getattr(getattr(self.request.user, "profile", None), "role", "viewer")
+        from .permissions import role_permission_codes
+        codes = role_permission_codes(role)
+        scoped_codes = {
+            "received_orders.view_accepted", "received_orders.view_rejected",
+            "received_orders.view_received", "received_orders.actions",
+            "received_orders.manage",
+        }
+        if "*" in codes or "received_orders.manage" in codes:
+            return queryset
+        if not (codes & scoped_codes):
+            return queryset
+
+        from django.db.models import Q
+        visibility = Q(pk__in=[])
+        if "received_orders.view_received" in codes or "received_orders.actions" in codes:
+            visibility |= Q(status="pending-acceptance")
+        if "received_orders.view_accepted" in codes:
+            visibility |= Q(received_status="accepted") & ~Q(status="pending-acceptance")
+        if "received_orders.view_rejected" in codes:
+            visibility |= Q(received_status="rejected") | Q(status="rejected")
+        return queryset.filter(visibility)
 
     @action(detail=False,methods=["get"])
     def availability(self,request):
@@ -554,13 +594,16 @@ def warehouse(request):
 def delivery_challans(request, pk=None):
     """Create independent partial-dispatch challans and retain immutable print snapshots."""
     if request.method == "GET":
-        if not user_can(request.user, "orders.view"):
+        if not any(user_can(request.user, code) for code in (
+            "delivery_challan.view", "delivery_challan.overview",
+            "delivery_challan.create", "delivery_challan.manage",
+        )):
             return Response({"detail": "Permission denied."}, status=403)
         rows = DeliveryChallan.objects.filter(printed_at__isnull=False).select_related("order", "order__product").order_by("-issued_at")
         return Response(DeliveryChallanSerializer(rows, many=True).data)
 
     if request.method == "POST":
-        if not user_can(request.user, "orders.dispatch"):
+        if not (user_can(request.user, "delivery_challan.create") or user_can(request.user, "delivery_challan.manage")):
             return Response({"detail": "Permission denied."}, status=403)
         try:
             with transaction.atomic():
@@ -592,7 +635,7 @@ def delivery_challans(request, pk=None):
         except Order.DoesNotExist:
             return Response({"detail": "Order not found."}, status=404)
 
-    if not user_can(request.user, "orders.dispatch"):
+    if not (user_can(request.user, "delivery_challan.create") or user_can(request.user, "delivery_challan.manage")):
         return Response({"detail": "Permission denied."}, status=403)
     if not pk:
         return Response({"detail": "Challan ID is required."}, status=400)
