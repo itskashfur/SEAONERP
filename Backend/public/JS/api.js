@@ -85,10 +85,10 @@ const API = {
   },
 
   auth: {
-    login: (email, password) =>
+    login: (username, password) =>
       API.request("/auth/login/", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ username, password }),
       }),
 
     me: (options = {}) => API.request("/auth/me/", options),
