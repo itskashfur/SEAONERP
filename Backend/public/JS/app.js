@@ -82,14 +82,20 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const dcCanRead=()=>canAny("delivery_challan.view","delivery_challan.overview","delivery_challan.create","delivery_challan.manage");
   const dcCanSeeLive=()=>canAny("delivery_challan.overview","delivery_challan.create","delivery_challan.manage");
   const dcCanCreate=()=>canAny("delivery_challan.create","delivery_challan.manage");
+  const canCreatePostOrder=()=>canAny("orders.create","orders.create.post","orders.write");
+  const canCreateEmailOrder=()=>canAny("orders.create","orders.create.email","orders.write");
+  const canCreateAnyOrder=()=>canCreatePostOrder()||canCreateEmailOrder();
+  const canViewLiveOrders=()=>canAny("orders.view","orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
+  const canManageLiveOrders=()=>canAny("orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
+  const canManageAllLiveOrders=()=>canAny("orders.manage","orders.dispatch","orders.status.update");
   const receivedCanAccepted=()=>canAny("received_orders.view_accepted","received_orders.manage","orders.approve");
   const receivedCanRejected=()=>canAny("received_orders.view_rejected","received_orders.manage","orders.approve");
-  const receivedCanReceived=()=>canAny("received_orders.view_received","received_orders.actions","received_orders.manage","orders.approve");
-  const receivedCanActions=()=>canAny("received_orders.actions","received_orders.manage","orders.approve");
-  const receivedCanAccess=()=>receivedCanAccepted()||receivedCanRejected()||receivedCanReceived()||can("orders.view");
+  const receivedCanReceived=()=>canAny("received_orders.view_received","received_orders.manage","orders.approve");
+  const receivedCanActions=()=>canAny("received_orders.manage","orders.approve");
+  const receivedCanAccess=()=>receivedCanAccepted()||receivedCanRejected()||receivedCanReceived();
   const menuPermission={
     dashboard:"dashboard.view",notifications:"notifications.view",
-    inventory:"inventory.view",orders:"orders.create","order-list":"orders.view",production:null,
+    inventory:"inventory.view",production:null,
     bom:"bom.read",warehouse:"warehouse.receive",returns:"returns.view",fifo:"inventory.fifo",reports:"reports.view"
   };
   // Remove the dashboard navigation entirely for users without dashboard.view.
@@ -102,6 +108,14 @@ document.addEventListener("DOMContentLoaded", async()=>{
     }
     if (btn.dataset.page === "production") {
       if (!receivedCanAccess()) btn.classList.add("hidden");
+      return;
+    }
+    if (btn.dataset.page === "orders") {
+      if (!canCreateAnyOrder()) btn.classList.add("hidden");
+      return;
+    }
+    if (btn.dataset.page === "order-list") {
+      if (!canViewLiveOrders()) btn.classList.add("hidden");
       return;
     }
     if(need && !can(need)) {
@@ -229,12 +243,17 @@ document.addEventListener("DOMContentLoaded", async()=>{
   async function loadPage(page){
     const pagePermission = {
       dashboard:"dashboard.view", inventory:"inventory.view",
-      orders:"orders.create", "order-list":"orders.view",
       production:null, bom:"bom.read", warehouse:"warehouse.receive",
       returns:"returns.view", fifo:"inventory.fifo", reports:"reports.view",
       notifications:"notifications.view"
     };
     const required = pagePermission[page];
+    if (page === "orders" && !canCreateAnyOrder()) {
+      toast("You do not have permission to create orders.", "error"); return;
+    }
+    if (page === "order-list" && !canViewLiveOrders()) {
+      toast("You do not have permission to view Live Orders.", "error"); return;
+    }
     if (page === "production" && !receivedCanAccess()) {
       toast("You do not have permission to access Received Orders.", "error");
       return;
@@ -530,7 +549,7 @@ function productFormMarkup(product = {}) {
       <div class="field">
         <label>Liner Type <span class="muted">(Optional)</span></label>
         <input type="text" name="liner_type" maxlength="120"
-          placeholder="Enter liner type (optional)"
+          placeholder="Enter liner Type (optional)"
           value="${esc(product.liner_type || "")}">
       </div>
 
@@ -804,6 +823,8 @@ function editProduct(id) {
 
 
   function renderOrderList() {
+    const canManageRows = canManageLiveOrders();
+    const highPriorityOnly = can("orders.high_priority.manage") && !canManageAllLiveOrders() && !can("orders.view");
     const statuses = [
         ["", "All Orders"],
         ["new-order", "New Order"],
@@ -824,7 +845,7 @@ function editProduct(id) {
         </div>
         <div class="table-wrap">
             <table class="data-table live-orders-table">
-                <thead><tr><th>DATE</th><th>ORDER</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>ACTIONS</th></tr></thead>
+                <thead><tr><th>DATE</th><th>ORDER</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th>${canManageRows ? "<th>ACTIONS</th>" : ""}</tr></thead>
                 <tbody id="ordersRows"></tbody>
             </table>
         </div>
@@ -834,6 +855,7 @@ function editProduct(id) {
         const status = $("#orderStatus").value;
 
         const rows = state.orders.filter(o => o.status !== "pending-acceptance" &&
+            (!highPriorityOnly || String(o.priority || "").toLowerCase() === "high") &&
             (!status || o.status === status) &&
             (!q || `${o.order_group_code || o.order_number} ${o.product_name}`.toLowerCase().includes(q))
         ).sort((a,b) => ({high:0,normal:1,low:2}[String(a.priority || "normal").toLowerCase()] - {high:0,normal:1,low:2}[String(b.priority || "normal").toLowerCase()]));
@@ -872,9 +894,8 @@ function editProduct(id) {
                         </td>
                         <td>${badge(displayStatus)}</td>
                         <td>${badge(String(o.priority || "normal").toUpperCase())}</td>
-                        <td>
-                            ${
-                                next
+                        ${canManageRows ? `<td>
+                            ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(o.priority || "").toLowerCase() === "high") ? (next
                                     ? `<select class="form-control order-action-select"
                                         data-transition="${o.id}"
                                         aria-label="Order action">
@@ -891,13 +912,12 @@ function editProduct(id) {
                                             }
                                         </option>
                                     </select>`
-                                    : "—"
-                            }
-                        </td>
+                                    : "—") : "—"}
+                        </td>` : ""}
                     </tr>
                 `;
             }).join("")
-            : `<tr><td colspan="6">${empty()}</td></tr>`;
+            : `<tr><td colspan="${canManageRows ? 6 : 5}">${empty()}</td></tr>`;
 
         $("#ordersRows")
             .querySelectorAll("select[data-transition]")
@@ -943,7 +963,7 @@ function editProduct(id) {
       return map;
     }, new Map()).values()];
 
-    let activeMode = "local";
+    let activeMode = canCreatePostOrder() ? "local" : "outer";
     let nextLineId = 2;
     const lines = [{ id: 1, groupKey: "", productId: "", quantity: "1", priority: "normal", variantSelections: {} }];
     let lastCreated = "";
@@ -957,7 +977,7 @@ function editProduct(id) {
     };
     const variantFields = [
       { key: "color", label: "Color" },
-      { key: "liner_type", label: "Liner type" },
+      { key: "liner_type", label: "Liner Type" },
       { key: "size", label: "Size" },
       { key: "unit", label: "Unit" },
       { key: "thickness", label: "Thickness" }
@@ -1189,8 +1209,8 @@ function editProduct(id) {
       const emailMode = activeMode === "outer";
       host.innerHTML = `
         <div class="order-mode-tabs" role="tablist" aria-label="Order mode">
-          <button type="button" class="order-mode-tab ${!emailMode ? "active" : ""}" data-order-mode="local">Post Order</button>
-          <button type="button" class="order-mode-tab ${emailMode ? "active" : ""}" data-order-mode="outer">Email Order</button>
+          ${canCreatePostOrder() ? `<button type="button" class="order-mode-tab ${!emailMode ? "active" : ""}" data-order-mode="local">Post Order</button>` : ""}
+          ${canCreateEmailOrder() ? `<button type="button" class="order-mode-tab ${emailMode ? "active" : ""}" data-order-mode="outer">Email Order</button>` : ""}
         </div>
         ${lastCreated ? `<div class="alert success">${esc(lastCreated)}</div>` : ""}
         <form id="orderForm">
@@ -1264,6 +1284,7 @@ function editProduct(id) {
               product: Number(line.product.id),
               quantity: line.quantity,
               order_type: orderType,
+              order_channel: emailMode ? "email" : "post",
               priority: line.priority,
               ...(sharedOrderCode ? { order_group_code: sharedOrderCode } : {})
             });
@@ -1289,7 +1310,7 @@ function editProduct(id) {
   }
 
   function renderReceivedOrders(){
-    const canAccept = receivedCanActions();
+    const canManage = receivedCanActions();
     const showReceived = receivedCanReceived();
     const showAccepted = receivedCanAccepted();
     const showRejected = receivedCanRejected();
@@ -1299,11 +1320,15 @@ function editProduct(id) {
     const rejected = allOrders.filter(o => o.received_status === "rejected" || o.status === "rejected");
     const productCell = o => productDisplay(o);
     const rows = (items, mode) => items.length ? items.map(o => `<tr>
-      <td>${date(o.created_at)}</td><td><span class="received-order-number-text">${esc((o.order_group_code || String(o.order_number || "").slice(-4)))}</span></td>
-      <td class="received-product-cell">${productCell(o)}</td><td>${num(o.quantity,4)} ${esc(o.unit || "")}</td><td>${badge(String(o.priority || "normal").toUpperCase())}</td>
+      <td>${date(o.created_at)}</td>
+      <td><span class="received-order-number-text">${esc((o.order_group_code || String(o.order_number || "").slice(-4)))}</span></td>
+      <td class="received-product-cell">${productCell(o)}</td>
+      <td>${num(o.quantity,4)} ${esc(o.unit || "")}</td>
+      <td>${badge(String(o.priority || "normal").toUpperCase())}</td>
       <td>${badge(mode === "rejected" ? "Rejected" : mode === "accepted" ? "Accepted" : "Pending")}</td>
-      <td>${mode === "pending" && canAccept ? `<div class="action-buttons"><button class="btn primary small" data-accept-order="${o.id}">Accept</button><button class="btn danger small" data-reject-order="${o.id}">Reject</button></div>` : "—"}</td>
-      </tr>`).join("") : `<tr><td colspan="7">${empty(mode === "pending" ? "No new received orders." : `No ${mode} orders yet.`)}</td></tr>`;
+      ${mode === "rejected" ? `<td>${esc(o.rejection_reason || "—")}</td>` : ""}
+      ${canManage && mode === "pending" ? `<td><div class="action-buttons"><button class="btn primary small" data-accept-order="${o.id}">Accept</button><button class="btn danger small" data-reject-order="${o.id}">Reject</button></div></td>` : ""}
+      </tr>`).join("") : `<tr><td colspan="${mode === "rejected" ? 7 + (canManage ? 0 : 0) : 6 + (canManage && mode === "pending" ? 1 : 0)}">${empty(mode === "pending" ? "No new received orders." : `No ${mode} orders yet.`)}</td></tr>`;
 
     const tabs = [
       ...(showReceived ? [`<button class="tab" data-received-tab="pending">Received Orders (${pending.length})</button>`] : []),
@@ -1311,9 +1336,13 @@ function editProduct(id) {
       ...(showRejected ? [`<button class="tab" data-received-tab="rejected">Rejected History (${rejected.length})</button>`] : [])
     ];
     const initialMode = showReceived ? "pending" : showAccepted ? "accepted" : "rejected";
+    const drawTable = mode => {
+      const headings = `<th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th>${mode === "rejected" ? "<th>Rejection Reason</th>" : ""}${canManage && mode === "pending" ? "<th>Action</th>" : ""}`;
+      return `<div class="table-wrap"><table class="data-table"><thead><tr>${headings}</tr></thead><tbody id="receivedRows">${rows(mode === "accepted" ? accepted : mode === "rejected" ? rejected : pending,mode)}</tbody></table></div>`;
+    };
     pageEl.innerHTML = `<section class="card"><div class="section-head"><div><h2>Received Orders</h2><p class="muted">Review incoming orders and their acceptance history.</p></div></div>
       <div class="tabs received-tabs">${tabs.join("")}</div>
-      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Order</th><th>Product</th><th>Qty</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="receivedRows">${rows(initialMode === "accepted" ? accepted : initialMode === "rejected" ? rejected : pending,initialMode)}</tbody></table></div></section>`;
+      <div id="receivedTableHost">${drawTable(initialMode)}</div></section>`;
 
     const bindRows = () => {
       pageEl.querySelectorAll("[data-accept-order]").forEach(b=>b.onclick=()=>{
@@ -1344,8 +1373,7 @@ function editProduct(id) {
       pageEl.querySelectorAll("[data-reject-order]").forEach(b=>b.onclick=async()=>{const reason=prompt("Enter the reason for rejecting this order:");if(reason===null)return;if(!reason.trim()){toast("Rejection reason is required.","error");return;}b.disabled=true;try{await API.orders.reject(b.dataset.rejectOrder,reason.trim());toast("Order rejected and saved in history.");await loadPage("production");}catch(e){toast(e.message,"error");b.disabled=false;}});
     };
     const renderTab = mode => {
-      const list = mode === "accepted" ? accepted : mode === "rejected" ? rejected : pending;
-      $("#receivedRows").innerHTML = rows(list,mode);
+      pageEl.querySelector("#receivedTableHost").innerHTML = drawTable(mode);
       pageEl.querySelectorAll("[data-received-tab]").forEach(b=>b.classList.toggle("active",b.dataset.receivedTab===mode));
       bindRows();
     };
