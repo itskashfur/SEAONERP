@@ -280,6 +280,21 @@ def permissions(request):
     for code, label, module in BUILTIN_PERMISSION_CATALOGUE:
         catalogue.setdefault(code, {"code": code, "label": label, "module": module})
 
+    # Older permission rows used underscore-separated module names such as
+    # "Delivery_Challan" and "Received_Orders". Normalize by permission-code
+    # namespace so each feature is shown as one category in the UI, regardless
+    # of the module label stored by an older migration or role.
+    canonical_modules = {
+        "delivery_challan": "Delivery Challan",
+        "received_orders": "Received Orders",
+    }
+    for item in catalogue.values():
+        namespace = str(item.get("code", "")).split(".", 1)[0]
+        if namespace in canonical_modules:
+            item["module"] = canonical_modules[namespace]
+        else:
+            item["module"] = str(item.get("module") or namespace or "Other").replace("_", " ").strip()
+
     return Response(sorted(catalogue.values(), key=lambda item: (item["module"], item["label"])))
 
 @api_view(["GET"])
