@@ -28,12 +28,15 @@ def user_data(user): return UserSerializer(user).data
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def login(request):
-    """Authenticate by email/password and issue access/refresh JWTs."""
-    email=str(request.data.get("email","")).strip()
-    password=str(request.data.get("password",""))
-    user=User.objects.filter(email__iexact=email).first()
-    if not user or not user.is_active or not authenticate(username=user.username,password=password):
-        return Response({"detail":"Invalid email or password."},status=401)
+    """Authenticate by username (or legacy email) and issue access/refresh JWTs."""
+    identifier = str(request.data.get("username") or request.data.get("email") or request.data.get("identifier") or "").strip()
+    password = str(request.data.get("password", ""))
+    user = User.objects.filter(username__iexact=identifier).first()
+    # Keep compatibility with older accounts that used an email as their username.
+    if user is None and "@" in identifier:
+        user = User.objects.filter(email__iexact=identifier).first()
+    if not user or not user.is_active or not authenticate(username=user.username, password=password):
+        return Response({"detail":"Invalid username or password."},status=401)
 
     try:
         refresh=jwt.encode(
@@ -85,8 +88,8 @@ def change_password(request):
     new_password = str(request.data.get("new_password", ""))
     if not current_password or not new_password:
         return Response({"detail": "Current and new passwords are required."}, status=400)
-    if len(new_password) < 8:
-        return Response({"detail": "New password must contain at least 8 characters."}, status=400)
+    if len(new_password) < 6:
+        return Response({"detail": "New password must contain at least 6 characters."}, status=400)
     if not request.user.check_password(current_password):
         return Response({"detail": "Current password is incorrect."}, status=400)
     if current_password == new_password:

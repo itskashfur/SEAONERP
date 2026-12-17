@@ -9,6 +9,21 @@ from rest_framework.response import Response
 from .models import AuditLog, PermissionRule, RoleDefinition, StockRecord, UserProfile
 from .permissions import user_can, role_permission_codes
 
+# Canonical catalogue returned to the Roles & Permissions screen. Keeping this
+# list independent from role-specific PermissionRule rows ensures new modules
+# remain visible even when a database was migrated before a role was created.
+BUILTIN_PERMISSION_CATALOGUE = [
+    ("delivery_challan.view", "View Saved Delivery Challans", "Delivery Challan"),
+    ("delivery_challan.overview", "Overview", "Delivery Challan"),
+    ("delivery_challan.create", "Create", "Delivery Challan"),
+    ("delivery_challan.manage", "Overall", "Delivery Challan"),
+    ("received_orders.view_accepted", "View Accepted Order", "Received Orders"),
+    ("received_orders.view_rejected", "View Rejected Order", "Received Orders"),
+    ("received_orders.view_received", "View Received Order", "Received Orders"),
+    ("received_orders.actions", "Actions - Accept / Reject", "Received Orders"),
+    ("received_orders.manage", "Overall", "Received Orders"),
+]
+
 def admin_required(request, code="users.manage"):
     return request.user.is_authenticated and user_can(request.user, code)
 
@@ -83,29 +98,36 @@ def users(request):
         return Response(rows)
 
     data = request.data
-    email = str(data.get("email", "")).strip().lower()
+    username = str(data.get("username") or data.get("email") or "").strip()
     password = str(data.get("password", ""))
     full_name = str(data.get("full_name", "")).strip()
     role_name = str(data.get("role", "viewer")).strip()
 
-    if not email or not password:
-        return Response({"detail": "Email and password are required."}, status=400)
-    if len(password) < 8:
-        return Response({"detail": "Password must contain at least 8 characters."}, status=400)
-    if User.objects.filter(username__iexact=email).exists() or User.objects.filter(email__iexact=email).exists():
-        return Response({"detail": "A user with this email already exists."}, status=400)
+    # Usernames may contain letters, digits, dots, underscores or hyphens,
+    # but must contain at least one letter (numeric-only names are rejected).
+    import re
+    if not username or not re.fullmatch(r"[A-Za-z0-9_.-]{1,150}", username) or not re.search(r"[A-Za-z]", username):
+        return Response({"detail": "Username must contain at least one letter and may otherwise contain letters, numbers, dots, underscores or hyphens."}, status=400)
+    if not password:
+        return Response({"detail": "Password is required."}, status=400)
+    if len(password) < 6:
+        return Response({"detail": "Password must contain at least 6 characters."}, status=400)
+    if User.objects.filter(username__iexact=username).exists():
+        return Response({"detail": "This username is already taken. Choose another username."}, status=400)
     if not RoleDefinition.objects.filter(name=role_name).exists():
         return Response({"detail": "Select a role that exists in Roles & Permissions."}, status=400)
     if role_name == "super-admin" and getattr(getattr(request.user, "profile", None), "role", "") != "super-admin":
         return Response({"detail": "Only a Super Admin can assign the Super Admin role."}, status=403)
 
     with transaction.atomic():
-        user = User.objects.create_user(username=email, email=email, password=password)
+        # Email is optional; the username is the account's unique login identifier.
+        optional_email = str(data.get("contact_email", "")).strip().lower()
+        user = User.objects.create_user(username=username, email=optional_email, password=password)
         user.is_staff = bool(data.get("is_staff", False))
         user.save(update_fields=["is_staff"])
         profile = UserProfile.objects.create(user=user, role=role_name, full_name=full_name)
 
-    audit(request, "user.created", "Administration", f"Created user {email} with role {role_name}")
+    audit(request, "user.created", "Administration", f"Created user {username} with role {role_name}")
     return Response({
         "id": user.id, "email": user.email, "username": user.username,
         "full_name": profile.full_name, "role": profile.role,
@@ -158,6 +180,8 @@ def user_detail(request, pk):
     if "is_staff" in data:
         user.is_staff = bool(data.get("is_staff"))
     if data.get("password"):
+        if len(str(data["password"])) < 6:
+            return Response({"detail": "Password must contain at least 6 characters."}, status=400)
         user.set_password(str(data["password"]))
 
     with transaction.atomic():
@@ -250,6 +274,12 @@ def permissions(request):
             "label": rule.label,
             "module": rule.module,
         })
+
+    # Always expose the new module permissions, including on databases where
+    # legacy role rows were not present when the earlier migrations ran.
+    for code, label, module in BUILTIN_PERMISSION_CATALOGUE:
+        catalogue.setdefault(code, {"code": code, "label": label, "module": module})
+
     return Response(sorted(catalogue.values(), key=lambda item: (item["module"], item["label"])))
 
 @api_view(["GET"])

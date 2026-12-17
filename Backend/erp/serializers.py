@@ -21,7 +21,7 @@ class NonNegativeFieldsMixin:
         return attrs
 class UserSerializer(serializers.Serializer):
     id=serializers.IntegerField(source="pk")
-    email=serializers.EmailField()
+    email=serializers.EmailField(allow_blank=True, required=False)
     username=serializers.CharField()
     role=serializers.SerializerMethodField()
     full_name=serializers.SerializerMethodField()

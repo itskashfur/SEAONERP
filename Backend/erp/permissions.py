@@ -29,7 +29,6 @@ PERMISSION_ALIASES = {
         "received_orders.view_accepted", "received_orders.view_rejected",
         "received_orders.view_received", "received_orders.actions",
         "received_orders.manage", "orders.view", "orders.approve",
-        "delivery_challan.overview", "delivery_challan.create", "delivery_challan.manage",
     ),
     "received_orders.actions": ("received_orders.manage", "orders.approve"),
     "received_orders.view_accepted": ("received_orders.manage", "orders.approve"),
