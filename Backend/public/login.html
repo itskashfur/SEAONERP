@@ -9,9 +9,10 @@
 <body class="login-page">
   <main class="login-card">
     <div class="brand center"><div class="brand-mark">S</div><div><strong>SEAON ERP</strong><small>Manufacturing & Stock</small></div></div>
+    <h1 class="login-title">Login</h1>
     <form id="loginForm">
-      <label>Email<input id="email" type="email" required></label>
-      <label>Password<div class="password-row"><input id="password" type="password" required><button type="button" id="showPassword">Show</button></div></label>
+      <label>Username<input id="email" name="username" type="text" autocomplete="username" required></label>
+      <label>Password<div class="password-row"><input id="password" type="password" autocomplete="current-password" required><button type="button" id="showPassword" class="password-toggle" aria-label="Show password" title="Show password"><svg id="passwordEye" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
       <button class="btn primary wide" id="loginBtn" type="submit">Sign in</button>
       <div id="loginError" class="error-box hidden"></div>
     </form>
@@ -48,13 +49,21 @@
       }
     }
     document.getElementById("showPassword").onclick=()=>{
-      const p=document.getElementById("password"); p.type=p.type==="password"?"text":"password";
+      const p=document.getElementById("password");
+      const button=document.getElementById("showPassword");
+      const visible=p.type==="password";
+      p.type=visible?"text":"password";
+      button.setAttribute("aria-label", visible?"Hide password":"Show password");
+      button.title=visible?"Hide password":"Show password";
+      document.getElementById("passwordEye").innerHTML=visible
+        ? '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8"/><path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.9-.5"/>'
+        : '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>';
     };
     document.getElementById("loginForm").onsubmit=async e=>{
       e.preventDefault();
       const btn=document.getElementById("loginBtn"), err=document.getElementById("loginError");
       btn.disabled=true; btn.textContent="Signing in..."; err.classList.add("hidden");
-      try { await Auth.login(email.value.trim(),password.value); location.replace("/app/index.html"); }
+      try { await Auth.login(document.getElementById("email").value.trim(),password.value); location.replace("/app/index.html"); }
       catch(ex){ err.textContent=ex.message||"Unable to sign in."; err.classList.remove("hidden"); btn.disabled=false; btn.textContent="Sign in"; }
     };
   });
