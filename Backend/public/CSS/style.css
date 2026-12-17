@@ -3770,3 +3770,25 @@ body:has(#adminNav) .sidebar-bottom {
 .received-inventory-choice small { margin-top: 3px; color: var(--gray-500, #6b7280); line-height: 1.45; }
 .received-inventory-hint { margin: 10px 2px 18px; font-size: 13px; }
 .received-accept-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+
+/* Username/password login refinements */
+.login-title {
+  margin: 18px 0 8px;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.password-row .password-toggle {
+  width: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  cursor: pointer;
+}
+.password-row .password-toggle:hover {
+  background: #eef2ff;
+  color: #1d4ed8;
+}
