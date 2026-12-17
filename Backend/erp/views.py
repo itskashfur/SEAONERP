@@ -195,45 +195,59 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action == "list":
-            self.required_permission = "received_orders.access"
-        elif self.action in ("accept", "reject"):
-            self.required_permission = "received_orders.actions"
+            self.required_permission = "orders.list"
+        elif self.action in ("accept", "reject", "hold", "release"):
+            self.required_permission = "received_orders.manage"
+        elif self.action == "transition":
+            self.required_permission = "orders.transition"
         elif self.action in ("retrieve", "availability"):
-            self.required_permission = "orders.view"
+            self.required_permission = "orders.read"
+        elif self.action == "create":
+            channel = str(self.request.data.get("order_channel") or "post").strip().lower()
+            self.required_permission = "orders.create.email" if channel == "email" else "orders.create.post"
         else:
-            self.required_permission = "orders.write"
+            self.required_permission = "orders.manage"
         return [RolePermission()]
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if self.action != "list":
-            return queryset
-
-        # Existing roles using the original Orders permissions keep their
-        # established access. Dedicated Received Orders roles are scoped to
-        # only the tabs explicitly granted by the administrator.
         role = getattr(getattr(self.request.user, "profile", None), "role", "viewer")
         from .permissions import role_permission_codes
         codes = role_permission_codes(role)
-        scoped_codes = {
-            "received_orders.view_accepted", "received_orders.view_rejected",
-            "received_orders.view_received", "received_orders.actions",
-            "received_orders.manage",
-        }
-        if "*" in codes or "received_orders.manage" in codes:
-            return queryset
-        if not (codes & scoped_codes):
+        if "*" in codes:
             return queryset
 
-        from django.db.models import Q
-        visibility = Q(pk__in=[])
-        if "received_orders.view_received" in codes or "received_orders.actions" in codes:
-            visibility |= Q(status="pending-acceptance")
-        if "received_orders.view_accepted" in codes:
-            visibility |= Q(received_status="accepted") & ~Q(status="pending-acceptance")
-        if "received_orders.view_rejected" in codes:
-            visibility |= Q(received_status="rejected") | Q(status="rejected")
-        return queryset.filter(visibility)
+        if self.action == "list":
+            # Build a union of the exact sections granted to this role. A role
+            # can be scoped to Received Orders, Live Orders, or both.
+            from django.db.models import Q
+            visibility = Q(pk__in=[])
+            received_codes = {
+                "received_orders.view_received", "received_orders.view_accepted",
+                "received_orders.view_rejected", "received_orders.manage", "orders.approve",
+            }
+            has_received_scope = bool(codes & received_codes)
+            if "received_orders.manage" in codes or "orders.approve" in codes:
+                visibility |= Q(status="pending-acceptance") | (Q(received_status="accepted") & ~Q(status="pending-acceptance")) | Q(received_status="rejected") | Q(status="rejected")
+            else:
+                if "received_orders.view_received" in codes:
+                    visibility |= Q(status="pending-acceptance")
+                if "received_orders.view_accepted" in codes:
+                    visibility |= Q(received_status="accepted") & ~Q(status="pending-acceptance")
+                if "received_orders.view_rejected" in codes:
+                    visibility |= Q(received_status="rejected") | Q(status="rejected")
+
+            live_scope = bool(codes & {"orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"})
+            if live_scope:
+                live = ~Q(status="pending-acceptance") & ~Q(status="rejected")
+                if "orders.manage" not in codes and "orders.view" not in codes and "orders.high_priority.manage" in codes:
+                    live &= Q(priority__iexact="high")
+                visibility |= live
+            return queryset.filter(visibility)
+
+        if self.action in ("transition", "retrieve") and "orders.manage" not in codes and "orders.high_priority.manage" in codes and "orders.view" not in codes:
+            return queryset.filter(priority__iexact="high")
+        return queryset
 
     @action(detail=False,methods=["get"])
     def availability(self,request):
