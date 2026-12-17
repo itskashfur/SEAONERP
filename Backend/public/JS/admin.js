@@ -151,9 +151,12 @@ document.addEventListener("DOMContentLoaded", async()=>{
     const groups = new Map();
 
     (state.permissions || []).forEach(permission => {
-      const moduleName = String(
+      const rawModule = String(
         permission.module || String(permission.code || "").split(".")[0] || "Other"
       ).trim();
+      // Merge legacy labels such as "Delivery_Challan" with their modern
+      // labels ("Delivery Challan") so permissions appear under one heading.
+      const moduleName = rawModule.replace(/_/g, " ").replace(/\s+/g, " ").trim();
 
       if (!groups.has(moduleName)) groups.set(moduleName, []);
       groups.get(moduleName).push(permission);
