@@ -17,11 +17,19 @@ BUILTIN_PERMISSION_CATALOGUE = [
     ("delivery_challan.overview", "Overview", "Delivery Challan"),
     ("delivery_challan.create", "Create", "Delivery Challan"),
     ("delivery_challan.manage", "Overall", "Delivery Challan"),
+    # Create Order is intentionally separate from Live Orders.
+    ("orders.create", "Create Order", "Create Orders"),
+    ("orders.create.post", "Create Post Order", "Create Orders"),
+    ("orders.create.email", "Create Email Order", "Create Orders"),
+    # Live Orders permissions control read-only, high-priority and full access.
+    ("orders.view", "View Orders", "Live Orders"),
+    ("orders.high_priority.manage", "High Priority", "Live Orders"),
+    ("orders.manage", "Manage Orders", "Live Orders"),
+    # Received Orders has four mutually scoped access levels.
+    ("received_orders.manage", "Manage", "Received Orders"),
+    ("received_orders.view_received", "View Received Order", "Received Orders"),
     ("received_orders.view_accepted", "View Accepted Order", "Received Orders"),
     ("received_orders.view_rejected", "View Rejected Order", "Received Orders"),
-    ("received_orders.view_received", "View Received Order", "Received Orders"),
-    ("received_orders.actions", "Actions - Accept / Reject", "Received Orders"),
-    ("received_orders.manage", "Overall", "Received Orders"),
 ]
 
 def admin_required(request, code="users.manage"):
@@ -280,18 +288,36 @@ def permissions(request):
     for code, label, module in BUILTIN_PERMISSION_CATALOGUE:
         catalogue.setdefault(code, {"code": code, "label": label, "module": module})
 
-    # Older permission rows used underscore-separated module names such as
-    # "Delivery_Challan" and "Received_Orders". Normalize by permission-code
-    # namespace so each feature is shown as one category in the UI, regardless
-    # of the module label stored by an older migration or role.
-    canonical_modules = {
-        "delivery_challan": "Delivery Challan",
-        "received_orders": "Received Orders",
-    }
+    # The Received Orders UI now exposes exactly four permissions. Retire the
+    # old standalone Actions permission from the catalogue; its legacy role
+    # assignments are upgraded to Manage in role_permission_codes().
+    catalogue.pop("received_orders.actions", None)
+    catalogue.pop("received_orders.access", None)
+    # Retire the old mixed Orders permissions from the UI. The new role model
+    # exposes only the requested Create Orders and Live Orders controls.
+    for legacy_code in ("orders.approve", "orders.dispatch", "orders.status.update", "orders.customer_details"):
+        catalogue.pop(legacy_code, None)
+
+    canonical_labels = {code: label for code, label, _module in BUILTIN_PERMISSION_CATALOGUE}
     for item in catalogue.values():
-        namespace = str(item.get("code", "")).split(".", 1)[0]
-        if namespace in canonical_modules:
-            item["module"] = canonical_modules[namespace]
+        code = str(item.get("code", ""))
+        namespace = code.split(".", 1)[0]
+        if namespace == "delivery_challan":
+            item["module"] = "Delivery Challan"
+            if code in canonical_labels:
+                item["label"] = canonical_labels[code]
+        elif namespace == "received_orders":
+            item["module"] = "Received Orders"
+            if code in canonical_labels:
+                item["label"] = canonical_labels[code]
+        elif code.startswith("orders.create"):
+            item["module"] = "Create Orders"
+            if code in canonical_labels:
+                item["label"] = canonical_labels[code]
+        elif namespace == "orders":
+            item["module"] = "Live Orders"
+            if code in canonical_labels:
+                item["label"] = canonical_labels[code]
         else:
             item["module"] = str(item.get("module") or namespace or "Other").replace("_", " ").strip()
 
