@@ -21,8 +21,20 @@ PERMISSION_ALIASES = {
     "inventory.write": ("inventory.adjust", "inventory.import"),
     "orders.write": ("orders.create", "orders.approve", "orders.dispatch", "orders.status.update"),
     # The shared orders endpoint serves both the Orders list and Received Orders.
-    "orders.received.view": ("orders.view", "orders.approve"),
+    "orders.received.view": ("orders.view", "orders.approve", "delivery_challan.overview", "delivery_challan.create", "delivery_challan.manage"),
     "production.write": ("production.start", "production.complete"),
+    # Received Orders has separate read scopes for each tab. Keep the legacy
+    # orders permissions as compatibility aliases for existing roles.
+    "received_orders.access": (
+        "received_orders.view_accepted", "received_orders.view_rejected",
+        "received_orders.view_received", "received_orders.actions",
+        "received_orders.manage", "orders.view", "orders.approve",
+        "delivery_challan.overview", "delivery_challan.create", "delivery_challan.manage",
+    ),
+    "received_orders.actions": ("received_orders.manage", "orders.approve"),
+    "received_orders.view_accepted": ("received_orders.manage", "orders.approve"),
+    "received_orders.view_rejected": ("received_orders.manage", "orders.approve"),
+    "received_orders.view_received": ("received_orders.manage", "orders.approve"),
 }
 
 def role_permission_codes(role):
