@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const esc=v=>String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));
   const state={roles:[],permissions:[],users:[]};
 
-  document.querySelector("#adminUser").textContent=me.full_name||me.email;
+  document.querySelector("#adminUser").textContent=me.full_name||me.username||me.email;
   if(me.role!=="super-admin") document.querySelector('#adminNav [data-section="users"]')?.classList.add("hidden");
   // Apply saved branding on the admin page too, not only the main ERP screen.
   API.branding.get().then(applyAdminBranding).catch(()=>{});
@@ -32,7 +32,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
     try{
       if(section==="overview")return overview();
       if(section==="users"){state.users=await adminAPI.users();state.roles=await adminAPI.roles();return users();}
-      if(section==="roles"){state.roles=await adminAPI.roles();state.permissions=await adminAPI.permissions();return roles();}
+      if(section==="roles"){[state.roles,state.permissions]=await Promise.all([adminAPI.roles(),adminAPI.permissions()]);return roles();}
       if(section==="branding")return branding(await adminAPI.branding());
       if(section==="stock")return stock(await adminAPI.stock());
       if(section==="audit")return audit(await adminAPI.audit());
@@ -78,8 +78,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
       <div class="card">
         <form id="userForm" class="form-grid">
           ${f("Full name","full_name","text","e.g. Rahul Sharma",true)}
-          ${f("Email","email","email","name@company.com",true)}
-          ${f("Temporary password","password","password","Minimum 8 characters",true)}
+          ${f("Username","username","text","e.g. kashfur123",true)}
+          ${f("Temporary password","password","password","Minimum 6 characters",true)}
           <div class="field"><label for="newUserRole">Role</label>
             <select id="newUserRole" name="role" required>
               ${state.roles.filter(r=>me.role==="super-admin" || r.name!=="super-admin").map(r=>`<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("")}
@@ -91,12 +91,12 @@ document.addEventListener("DOMContentLoaded", async()=>{
       <div class="card admin-table-card" style="margin-top:16px">
         <div class="table-wrap">
           <table class="data-table admin-users-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Assigned Role</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Username</th><th>Assigned Role</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               ${state.users.map(user=>`
                 <tr>
                   <td>${esc(user.full_name||"-")}</td>
-                  <td>${esc(user.email)}</td>
+                  <td>${esc(user.username||user.email||"-")}</td>
                   <td>
                     <select class="admin-role-select" data-role-user="${user.id}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>
                       ${roleOptions(user)}
@@ -105,7 +105,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
                   <td>${user.is_active?'<span class="badge success">Active</span>':'<span class="badge danger">Inactive</span>'}</td>
                   <td class="admin-user-actions">
                     <button class="btn small primary" data-save-role="${user.id}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>Save Role</button>
-                    ${user.email===me.email?"":`<button class="btn small" data-user="${user.id}" data-active="${user.is_active}">${user.is_active?"Deactivate":"Activate"}</button><button class="btn small danger" data-delete-user="${user.id}">Delete</button>`}
+                    ${user.id===me.id?"":`<button class="btn small" data-user="${user.id}" data-active="${user.is_active}">${user.is_active?"Deactivate":"Activate"}</button><button class="btn small danger" data-delete-user="${user.id}">Delete</button>`}
                   </td>
                 </tr>
               `).join("")}
