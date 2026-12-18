@@ -1171,7 +1171,7 @@ function editProduct(id) {
           <div id="orderLineItems"></div>
           <div class="field" style="margin-top:14px"><label>Notes</label><textarea name="notes" rows="3" placeholder="Add order notes"></textarea></div>
           <div class="order-form-actions">
-            <button type="button" class="btn" id="addOrderProductButton" hidden><span aria-hidden="true">＋</span> Add Button</button>
+            <button type="button" class="btn" id="addOrderProductButton" hidden><span aria-hidden="true">＋</span> Add Product</button>
             <button class="btn primary" type="submit" id="createOrderButton" disabled>Create Order</button>
           </div>
         </form>`;
