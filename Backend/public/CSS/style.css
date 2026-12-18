@@ -3792,3 +3792,17 @@ body:has(#adminNav) .sidebar-bottom {
   background: #eef2ff;
   color: #1d4ed8;
 }
+
+
+/* SEAON update: keep Create Order actions aligned to the left. */
+.order-form-actions {
+  justify-content: flex-start !important;
+}
+.order-form-actions #createOrderButton {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 132px;
+}
+.order-form-actions #addOrderProductButton {
+  margin-left: 0 !important;
+}
