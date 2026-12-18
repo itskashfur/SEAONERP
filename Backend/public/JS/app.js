@@ -831,8 +831,7 @@ function editProduct(id) {
         ["in-production", "In Production"],
         ["packed", "Packed"],
         ["dispatched", "Dispatched"],
-        ["delivered", "Successful"],
-        ["rejected", "Rejected"]
+        ["delivered", "Delivered"]
     ];
     pageEl.innerHTML = `
       <section class="card order-list-section">
@@ -866,8 +865,14 @@ function editProduct(id) {
                     o.status === "new-order" ? "in-production" :
                     o.status === "in-production" ? "packed" :
                     o.status === "packed" ? "dispatched" : "";
-                const displayStatus =
-                    ["new-order", "in-production"].includes(o.status) ? "In Production" :
+                const statusLabels = {
+                    "new-order": "New Order",
+                    "in-production": "In Production",
+                    "packed": "Packed",
+                    "dispatched": "Dispatched",
+                    "delivered": "Delivered"
+                };
+                const displayStatus = statusLabels[o.status] ||
                     o.status.replaceAll("-", " ").replace(/\b\w/g, c => c.toUpperCase());
 
                 // Direct order type display mapping
@@ -895,22 +900,15 @@ function editProduct(id) {
                         <td>${badge(displayStatus)}</td>
                         <td>${badge(String(o.priority || "normal").toUpperCase())}</td>
                         ${canManageRows ? `<td>
-                            ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(o.priority || "").toLowerCase() === "high") ? (next
+                            ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(o.priority || "").toLowerCase() === "high") ? (o.status !== "delivered"
                                     ? `<select class="form-control order-action-select"
                                         data-transition="${o.id}"
                                         aria-label="Order action">
                                         <option value="">Select action</option>
-                                        <option value="${next}">
-                                            ${
-                                                next === "in-production"
-                                                    ? "Start In Production"
-                                                    : next === "packed"
-                                                    ? "Mark Packed"
-                                                    : next === "dispatched"
-                                                    ? "Mark Dispatched"
-                                                    : "Mark Delivered"
-                                            }
-                                        </option>
+                                        <option value="in-production" ${o.status === "new-order" ? "" : "disabled"}>Start Production</option>
+                                        <option value="packed" ${o.status === "in-production" ? "" : "disabled"}>Mark Packed</option>
+                                        <option value="dispatched" ${o.status === "packed" ? "" : "disabled"}>Mark Dispatched</option>
+                                        <option value="delivered" disabled title="Complete delivery from Delivery Challan">Mark Delivered</option>
                                     </select>`
                                     : "—") : "—"}
                         </td>` : ""}
@@ -979,8 +977,7 @@ function editProduct(id) {
       { key: "color", label: "Color" },
       { key: "liner_type", label: "Liner Type" },
       { key: "size", label: "Size" },
-      { key: "unit", label: "Unit" },
-      { key: "thickness", label: "Thickness" }
+      { key: "unit", label: "Unit" }
     ];
     const fieldValue = (product, key) => String(product?.[key] ?? "").trim();
     function syncVariantProduct(line) {
