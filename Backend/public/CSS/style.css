@@ -3523,7 +3523,7 @@ body:has(#adminNav) .sidebar-bottom {
 .order-form-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: center;
   gap: 10px;
   margin-top: 14px;
@@ -3545,11 +3545,15 @@ body:has(#adminNav) .sidebar-bottom {
   display: none !important;
 }
 .order-form-actions #createOrderButton {
-  flex: 1 0 100%;
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 @media (max-width: 640px) {
   .order-form-actions #addOrderProductButton {
     width: auto;
+    margin-left: 0;
+  }
+  .order-form-actions #createOrderButton {
     margin-left: auto;
   }
 }
@@ -3708,101 +3712,4 @@ body:has(#adminNav) .sidebar-bottom {
 }
 .live-order-product .erp-product-tags {
   gap: 5px;
-}
-
-/* Received Order acceptance: product summary and optional inventory linkage. */
-.received-accept-summary {
-  padding: 14px 16px;
-  margin-bottom: 18px;
-  border: 1px solid var(--gray-200, #e5e7eb);
-  border-radius: 12px;
-  background: #fff;
-}
-.received-accept-product { margin-top: 10px; }
-.received-accept-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  margin-top: 12px;
-  color: var(--gray-700, #374151);
-  font-size: 14px;
-}
-.received-inventory-choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--gray-200, #e5e7eb);
-  border-radius: 12px;
-  cursor: pointer;
-}
-.received-inventory-choice input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.received-inventory-switch {
-  position: relative;
-  flex: 0 0 48px;
-  width: 48px;
-  height: 28px;
-  border-radius: 999px;
-  background: #cbd5e1;
-  transition: background .18s ease;
-}
-.received-inventory-switch::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, .22);
-  transition: transform .18s ease;
-}
-.received-inventory-choice input:checked + .received-inventory-switch { background: #2563eb; }
-.received-inventory-choice input:checked + .received-inventory-switch::after { transform: translateX(20px); }
-.received-inventory-choice input:focus-visible + .received-inventory-switch { outline: 3px solid rgba(37, 99, 235, .22); }
-.received-inventory-choice strong,
-.received-inventory-choice small { display: block; }
-.received-inventory-choice small { margin-top: 3px; color: var(--gray-500, #6b7280); line-height: 1.45; }
-.received-inventory-hint { margin: 10px 2px 18px; font-size: 13px; }
-.received-accept-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
-
-
-/* Username/password login refinements */
-.login-title {
-  margin: 18px 0 8px;
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.password-row .password-toggle {
-  width: 44px;
-  min-width: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #475569;
-  cursor: pointer;
-}
-.password-row .password-toggle:hover {
-  background: #eef2ff;
-  color: #1d4ed8;
-}
-
-
-/* SEAON update: keep Create Order actions aligned to the left. */
-.order-form-actions {
-  justify-content: flex-start !important;
-}
-.order-form-actions #createOrderButton {
-  flex: 0 0 auto !important;
-  width: auto !important;
-  min-width: 132px;
-}
-.order-form-actions #addOrderProductButton {
-  margin-left: 0 !important;
 }
