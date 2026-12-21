@@ -424,18 +424,76 @@ document.addEventListener("DOMContentLoaded", async()=>{
     input.click();
   }
 
+  function inventoryImportDuplicates(rows){
+    const existing = state.inventory || [];
+    const seen = new Map();
+    const duplicates = [];
+    rows.forEach((row,index)=>{
+      const sku = String(row.sku||"").trim().toLowerCase();
+      const name = String(row.name||"").trim().toLowerCase();
+      const productType = String(row.product_type||"raw-material").trim().toLowerCase();
+      const match = existing.find(item =>
+        (sku && String(item.sku||"").trim().toLowerCase()===sku) ||
+        (!sku && name && String(item.product_name||item.name||"").trim().toLowerCase()===name && String(item.product_type||"raw-material").toLowerCase()===productType)
+      );
+      const fileKey = sku ? `sku:${sku}` : `name:${name}|${productType}`;
+      const repeated = !match && seen.has(fileKey) ? {fileRow:seen.get(fileKey)} : null;
+      if(match || repeated) duplicates.push({index,row,match,repeated});
+      else seen.set(fileKey,index);
+    });
+    return duplicates;
+  }
+
+  function showInventoryDuplicateReview(kind, rows, errors, fileName, duplicates){
+    const list = duplicates.map(item=>`
+      <label class="import-duplicate-row">
+        <input type="checkbox" class="import-duplicate-check" value="${item.index}">
+        <span><strong>${esc(item.row.name||item.row.sku||`Excel row ${item.index+1}`)}</strong>
+          <small>${item.match ? `Already in inventory · ${esc(item.match.product_name||item.match.name||item.match.sku)}` : `Repeated inside this Excel file · row ${(item.repeated.fileRow||0)+1}`}</small>
+        </span>
+      </label>`).join("");
+    const m=modal("Duplicate Products Found",`
+      <div class="inventory-duplicate-review">
+        <p>Some rows match products already in inventory or repeat another row in this Excel file. Select one or more rows to handle.</p>
+        <div class="import-duplicate-list">${list}</div>
+        <div class="import-preview-actions">
+          <button type="button" class="btn" data-close>Cancel</button>
+          <div><button type="button" class="btn" id="deleteSelectedDuplicates">Delete Selected</button>
+          <button type="button" class="btn primary" id="mergeSelectedDuplicates">Merge Selected</button></div>
+        </div>
+      </div>`);
+    m.querySelector(".modal")?.classList.add("inventory-import-modal");
+    const selected=()=>[...m.querySelectorAll(".import-duplicate-check:checked")].map(input=>Number(input.value));
+    m.querySelector("#deleteSelectedDuplicates").onclick=()=>{
+      const indexes=selected();
+      if(!indexes.length){toast("Select at least one duplicate product.","error");return;}
+      const remove=new Set(indexes);
+      const remaining=rows.filter((_,index)=>!remove.has(index));
+      m.remove();
+      if(!remaining.length){toast("Selected duplicate rows were removed. No rows remain to import.","success");return;}
+      showInventoryImportPreview(kind,remaining,errors,fileName);
+    };
+    m.querySelector("#mergeSelectedDuplicates").onclick=()=>{
+      const indexes=selected();
+      if(!indexes.length){toast("Select at least one duplicate product.","error");return;}
+      indexes.forEach(index=>rows[index]._duplicate_action="merge");
+      m.remove();
+      showInventoryImportPreview(kind,rows,errors,fileName);
+    };
+  }
+
   function showInventoryImportPreview(kind, rows, errors, fileName){
     const columns=kind==="products"
-      ? [["name","Item Name"],["sku","SKU"],["product_type","Type"],["quantity","Quantity"],["unit","Unit"],["minimum_stock","Minimum Stock"],["liner_type","Liner Type"],["thickness","Thickness"],["size","Size"],["color","Color"],["location","Location"]]
-      : [["sku","SKU"],["name","Item Name"],["quantity","Received Qty"],["vendor","Vendor"],["batch_code","Batch Code"],["unit_cost","Unit Cost"],["received_date","Received Date"],["expiry_date","Expiry Date"],["reference","Reference"]];
+      ? [["name","Product Name"],["sku","SKU"],["product_type","Type"],["quantity","Quantity"],["unit","Unit"],["minimum_stock","Minimum Stock"],["liner_type","Liner Type"],["thickness","Thickness"],["size","Size"],["color","Color"],["location","Location"]]
+      : [["sku","SKU"],["name","Product Name"],["quantity","Received Qty"],["vendor","Vendor"],["batch_code","Batch Code"],["unit_cost","Unit Cost"],["received_date","Received Date"],["expiry_date","Expiry Date"],["reference","Reference"]];
     const rowsHtml=rows.map((row,index)=>`<tr data-import-row="${index}">${columns.map(([key,label])=>`<td><input class="import-preview-input" data-row="${index}" data-field="${key}" aria-label="${label} row ${index+1}" value="${esc(row[key]??"")}"></td>`).join("")}</tr>`).join("");
-    const issueHtml=errors.length?`<div class="import-preview-warning">${errors.length} row(s) could not be read. Check the spreadsheet headings and values. ${errors.slice(0,5).map(item=>`<div>Row ${esc(item.row)}: ${esc(item.error)}</div>`).join("")}</div>`:"";
+    const issueHtml=errors.length?`<div class="import-preview-warning">${errors.length} row(s) could not be read. ${errors.slice(0,8).map(item=>`<div>Row ${esc(item.row)}: ${esc(item.error)}</div>`).join("")}</div>`:"";
     const m=modal(kind==="products"?"Review Imported Products":"Review Received Stock",`
       <div class="inventory-import-preview">
-        <p class="muted">Review and edit the Excel data before importing. File: <strong>${esc(fileName)}</strong></p>
+        <p class="muted">All available Excel values are extracted automatically. Review or edit the fields before importing. File: <strong>${esc(fileName)}</strong></p>
         ${issueHtml}
         <div class="import-preview-table-wrap"><table class="data-table import-preview-table"><thead><tr>${columns.map(([,label])=>`<th>${label}</th>`).join("")}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
-        <div class="import-preview-actions"><span class="muted">${rows.length} row(s) ready to import</span><div><button type="button" class="btn" data-close>Cancel</button> <button type="button" class="btn primary" id="confirmInventoryImport">Import ${kind==="products"?"Products":"Stock"}</button></div></div>
+        <div class="import-preview-actions"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="confirmInventoryImport">Import</button></div>
       </div>`);
     m.querySelector(".modal")?.classList.add("inventory-import-modal");
     m.querySelector("#confirmInventoryImport").onclick=async()=>{
@@ -444,6 +502,10 @@ document.addEventListener("DOMContentLoaded", async()=>{
         m.querySelectorAll(`[data-row="${index}"]`).forEach(input=>copy[input.dataset.field]=input.value.trim());
         return copy;
       });
+      if(kind==="products"){
+        const duplicates=inventoryImportDuplicates(edited).filter(item=>edited[item.index]._duplicate_action!=="merge");
+        if(duplicates.length){m.remove();showInventoryDuplicateReview(kind,edited,errors,fileName,duplicates);return;}
+      }
       const button=m.querySelector("#confirmInventoryImport");button.disabled=true;button.textContent="Importing...";
       try{
         const result=await API.inventory.commitImport(kind,edited);
@@ -452,7 +514,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
         toast(`${count} ${kind==="products"?"product":"stock"} row(s) imported${rowErrors.length?`; ${rowErrors.length} row(s) need attention`:""}.`,rowErrors.length?"error":"success");
         if(rowErrors.length){window.alert(`Some rows could not be imported:\n\n${rowErrors.slice(0,15).map(item=>`Row ${item.row}: ${item.error}`).join("\n")}`);}
         m.remove();await loadPage("inventory");
-      }catch(error){toast(error.message||"Excel import failed.","error");button.disabled=false;button.textContent=`Import ${kind==="products"?"Products":"Stock"}`;}
+      }catch(error){toast(error.message||"Excel import failed.","error");button.disabled=false;button.textContent="Import";}
     };
   }
 
