@@ -62,9 +62,10 @@ class InventorySerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     size=serializers.CharField(source="product.size",read_only=True)
     thickness=serializers.DecimalField(source="product.thickness",max_digits=10,decimal_places=4,read_only=True,allow_null=True)
     liner_type=serializers.CharField(source="product.liner_type",read_only=True)
+    excel_data=serializers.JSONField(source="product.excel_data",read_only=True)
     class Meta:
         model=Inventory
-        fields=["id","product","product_name","product_type","sku","quantity","minimum_stock","unit","location","color","size","thickness","liner_type","average_cost","updated_at"]
+        fields=["id","product","product_name","product_type","sku","quantity","minimum_stock","unit","location","color","size","thickness","liner_type","excel_data","average_cost","updated_at"]
 class OrderSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
     non_negative_fields = ("quantity",)
     positive_fields = ("quantity",)
