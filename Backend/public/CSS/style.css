@@ -3834,3 +3834,35 @@ body:has(#adminNav) .sidebar-bottom {
   .modal.inventory-product-modal .product-form-actions .btn,
   .modal.inventory-product-modal .receive-stock-actions .btn { flex: 1 1 auto; }
 }
+
+
+/* Inventory Excel import review: edit spreadsheet rows before committing. */
+.modal.inventory-import-modal {
+  width: min(1240px, calc(100vw - 32px));
+  max-width: 1240px;
+  max-height: min(90vh, 920px);
+  padding: 22px;
+}
+.inventory-import-preview { min-width: 0; }
+.import-preview-table-wrap {
+  max-height: min(58vh, 590px);
+  overflow: auto;
+  border: 1px solid var(--gray-200, #e2e8f0);
+  border-radius: 10px;
+  margin-top: 14px;
+}
+.import-preview-table { min-width: 1050px; width: 100%; }
+.import-preview-table th { position: sticky; top: 0; z-index: 1; background: #f8fafc; }
+.import-preview-table td { padding: 7px; min-width: 135px; }
+.import-preview-input {
+  width: 100%; min-width: 115px; min-height: 36px;
+  padding: 7px 9px; border: 1px solid #d7dee8; border-radius: 7px;
+  background: #fff; color: #1f2937; font: inherit;
+}
+.import-preview-input:focus { outline: 2px solid rgba(37,99,235,.22); border-color: #2563eb; }
+.import-preview-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:16px; }
+.import-preview-warning { margin-top:10px; padding:10px 12px; border-radius:8px; color:#92400e; background:#fffbeb; }
+@media (max-width:700px) {
+  .modal.inventory-import-modal { width:calc(100vw - 16px); padding:14px; }
+  .import-preview-actions { align-items:stretch; flex-direction:column; }
+}
