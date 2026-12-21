@@ -591,6 +591,135 @@ def _excel_decimal(value, label, default="0"):
 
 
 @api_view(["POST"])
+def preview_inventory_import(request):
+    """Parse an Excel workbook and return editable rows without changing stock."""
+    kind = str(request.data.get("kind", "")).strip().lower()
+    permission = "inventory.import.products" if kind == "products" else "inventory.import.received" if kind == "received" else None
+    if not permission:
+        return Response({"detail": "Choose a valid import type."}, status=400)
+    if not user_can(request.user, permission):
+        return Response({"detail": "Permission denied."}, status=403)
+    upload = request.FILES.get("file")
+    if not upload:
+        return Response({"detail": "Choose an Excel file to import."}, status=400)
+    try:
+        records = _excel_records(upload)
+    except Exception as exc:
+        return Response({"detail": str(exc)}, status=400)
+
+    rows, errors = [], []
+    for row_number, row in records:
+        try:
+            if kind == "products":
+                item = {
+                    "name": str(_excel_value(row, "item name", "product name", "product", "name")).strip(),
+                    "sku": str(_excel_value(row, "sku", "item code", "product code")).strip(),
+                    "product_type": str(_excel_value(row, "type", "product type", "category", default="raw-material")).strip(),
+                    "quantity": str(_excel_value(row, "quantity", "qty", "opening stock", "available stock", default=0)),
+                    "unit": str(_excel_value(row, "unit", "uom", default="pcs")).strip() or "pcs",
+                    "minimum_stock": str(_excel_value(row, "minimum stock", "min stock", "reorder level", default=0)),
+                    "liner_type": str(_excel_value(row, "liner type", "liner", default="General")).strip() or "General",
+                    "thickness": str(_excel_value(row, "thickness", "thickness mm", default="")),
+                    "size": str(_excel_value(row, "size", "dimension", default="")).strip(),
+                    "color": str(_excel_value(row, "color", "colour", default="")).strip(),
+                    "location": str(_excel_value(row, "location", "warehouse", default="")).strip(),
+                }
+                if not item["name"]: raise ValueError("Item Name is required.")
+                if not item["product_type"]: raise ValueError("Product Type is required.")
+                _excel_decimal(item["quantity"], "Quantity")
+                _excel_decimal(item["minimum_stock"], "Minimum Stock")
+                if item["thickness"]: _excel_decimal(item["thickness"], "Thickness")
+            else:
+                item = {
+                    "sku": str(_excel_value(row, "sku", "item code", "product code")).strip(),
+                    "name": str(_excel_value(row, "item name", "product name", "product", "name")).strip(),
+                    "quantity": str(_excel_value(row, "quantity", "qty", "received quantity", "received qty", default="")),
+                    "vendor": str(_excel_value(row, "vendor", "supplier", default="")).strip(),
+                    "batch_code": str(_excel_value(row, "batch code", "batch", default="")).strip(),
+                    "unit_cost": str(_excel_value(row, "unit cost", "cost", "rate", default=0)),
+                    "received_date": (_excel_value(row, "received date", "date", default="").date().isoformat() if hasattr(_excel_value(row, "received date", "date", default=""), "date") else str(_excel_value(row, "received date", "date", default=""))),
+                    "expiry_date": (_excel_value(row, "expiry date", "expiry", default="").date().isoformat() if hasattr(_excel_value(row, "expiry date", "expiry", default=""), "date") else str(_excel_value(row, "expiry date", "expiry", default=""))),
+                    "reference": str(_excel_value(row, "reference", "grn", "purchase reference", default="")).strip(),
+                }
+                if not item["sku"] and not item["name"]: raise ValueError("Provide SKU or Item Name.")
+                if _excel_decimal(item["quantity"], "Received Quantity") <= 0: raise ValueError("Received Quantity must be greater than zero.")
+                _excel_decimal(item["unit_cost"], "Unit Cost")
+            rows.append(item)
+        except Exception as exc:
+            errors.append({"row": row_number, "error": str(exc)})
+    return Response({"rows": rows, "errors": errors, "total": len(rows)})
+
+
+@api_view(["POST"])
+def commit_inventory_import(request):
+    """Commit user-reviewed and edited product or received-stock rows."""
+    kind = str(request.data.get("kind", "")).strip().lower()
+    permission = "inventory.import.products" if kind == "products" else "inventory.import.received" if kind == "received" else None
+    if not permission:
+        return Response({"detail": "Choose a valid import type."}, status=400)
+    if not user_can(request.user, permission):
+        return Response({"detail": "Permission denied."}, status=403)
+    rows = request.data.get("rows")
+    if not isinstance(rows, list) or not rows:
+        return Response({"detail": "There are no rows to import."}, status=400)
+
+    imported, created, updated, errors = 0, 0, 0, []
+    for index, row in enumerate(rows, start=1):
+        try:
+            if not isinstance(row, dict): raise ValueError("Invalid row data.")
+            if kind == "products":
+                name = str(row.get("name", "")).strip()
+                product_type = str(row.get("product_type", "raw-material")).strip().lower().replace(" ", "-")
+                sku = str(row.get("sku", "")).strip()
+                unit = str(row.get("unit", "pcs")).strip() or "pcs"
+                quantity = _excel_decimal(row.get("quantity", 0), "Quantity")
+                minimum = _excel_decimal(row.get("minimum_stock", 0), "Minimum Stock")
+                thickness = _excel_decimal(row.get("thickness"), "Thickness") if str(row.get("thickness", "")).strip() else None
+                if not name: raise ValueError("Item Name is required.")
+                if not product_type or len(product_type) > 30: raise ValueError("Product Type is required and must be 30 characters or fewer.")
+                values = {"name":name,"product_type":product_type,"unit":unit,"minimum_stock":minimum,"location":str(row.get("location", "")).strip(),"thickness":thickness,"size":str(row.get("size", "")).strip(),"color":str(row.get("color", "")).strip(),"liner_type":str(row.get("liner_type", "General")).strip() or "General"}
+                with transaction.atomic():
+                    product = Product.objects.filter(sku=sku).first() if sku else Product.objects.filter(name__iexact=name, product_type=product_type, is_active=True).first()
+                    if product:
+                        for key, value in values.items(): setattr(product, key, value)
+                        product.is_active = True; product.save()
+                        inv, _ = Inventory.objects.get_or_create(product=product)
+                        delta = quantity - inv.quantity
+                        if delta:
+                            inv.quantity = quantity; inv.save(update_fields=["quantity", "updated_at"])
+                            StockMovement.objects.create(product=product, quantity_change=delta, quantity_after=quantity, movement_type="import", note="Reviewed Excel product import")
+                        updated += 1
+                    else:
+                        sku = sku or f"IMP-{secrets.token_hex(6).upper()}"
+                        create_product({**values, "sku":sku, "quantity":quantity}); created += 1
+                imported += 1
+            else:
+                sku = str(row.get("sku", "")).strip(); name = str(row.get("name", "")).strip()
+                product = Product.objects.filter(sku=sku, is_active=True).first() if sku else None
+                if product is None and name: product = Product.objects.filter(name__iexact=name, is_active=True).first()
+                if product is None: raise ValueError("Product was not found. Provide a matching SKU or product name.")
+                quantity = _excel_decimal(row.get("quantity"), "Received Quantity")
+                if quantity <= 0: raise ValueError("Received Quantity must be greater than zero.")
+                unit_cost = _excel_decimal(row.get("unit_cost", 0), "Unit Cost")
+                received_date = str(row.get("received_date", "")).strip() or None
+                expiry_date = str(row.get("expiry_date", "")).strip() or None
+                if received_date:
+                    received_date = parse_date(received_date)
+                    if received_date is None: raise ValueError("Received Date must use YYYY-MM-DD format.")
+                if expiry_date:
+                    expiry_date = parse_date(expiry_date)
+                    if expiry_date is None: raise ValueError("Expiry Date must use YYYY-MM-DD format.")
+                with transaction.atomic():
+                    receive_stock(product, quantity, vendor=str(row.get("vendor", "")).strip(), batch_code=str(row.get("batch_code", "")).strip(), unit_cost=unit_cost, received_date=received_date, expiry_date=expiry_date, reference=str(row.get("reference", "")).strip() or "Reviewed Excel stock import")
+                imported += 1
+        except Exception as exc:
+            errors.append({"row": index, "error": str(exc)})
+
+    record_audit(request, "inventory.products_imported" if kind == "products" else "inventory.stock_imported", "Inventory", f"Imported {imported} reviewed {kind} rows")
+    return Response({"imported": imported, "created": created, "updated": updated, "errors": errors})
+
+
+@api_view(["POST"])
 def import_inventory_products(request):
     """Bulk create/update product master rows from an Excel workbook."""
     if not user_can(request.user, "inventory.import.products"):
