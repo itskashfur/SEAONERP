@@ -3713,3 +3713,14 @@ body:has(#adminNav) .sidebar-bottom {
 .live-order-product .erp-product-tags {
   gap: 5px;
 }
+
+/* INVENTORY: wider product/receive dialogs and Excel import controls */
+.modal.inventory-product-modal { width:min(900px,calc(100vw - 36px)); padding:26px; }
+.inventory-modal-tools { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; margin:0 0 18px; padding:12px 14px; background:#f8fafc; border:1px solid var(--line); border-radius:10px; }
+.inventory-modal-tools .muted { font-size:13px; }
+.inventory-heading { align-items:center; gap:16px; }
+.inventory-heading .muted { margin:6px 0 0; }
+.inventory-filters { display:flex; gap:10px; flex-wrap:wrap; }
+.inventory-filters select { min-width:145px; }
+.inventory-actions { display:flex; gap:10px; flex-wrap:wrap; }
+@media (max-width:700px) { .modal.inventory-product-modal { width:calc(100vw - 20px); padding:16px; } .inventory-heading { align-items:flex-start; flex-direction:column; } .inventory-filters, .inventory-filters input, .inventory-filters select { width:100%; } .inventory-actions { width:100%; } }
