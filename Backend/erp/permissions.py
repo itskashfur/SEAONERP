@@ -3,32 +3,55 @@ from rest_framework.permissions import BasePermission
 from .models import PermissionRule, RoleDefinition
 
 PERMISSION_ALIASES = {
-    # Product names are read by several modules as supporting lookup data.
-    # A user allowed to view a module must be able to read its product list;
-    # otherwise the module page itself fails while loading its selectors.
+    # Product lookup data is required by screens that create or manage orders.
     "products.read": (
-        "inventory.view",
-        "orders.view",
-        "production.view",
-        "bom.read",
-        "warehouse.receive",
-        "warehouse.pick",
-        "warehouse.pack",
-        "warehouse.dispatch",
+        "inventory.view", "inventory.manage", "orders.view", "orders.manage", "orders.high_priority.manage",
+        "orders.create", "orders.create.post", "orders.create.email",
+        "received_orders.view_received", "received_orders.view_accepted",
+        "received_orders.view_rejected", "received_orders.manage",
+        "production.view", "bom.read", "warehouse.receive", "warehouse.pick",
+        "warehouse.pack", "warehouse.dispatch",
     ),
-    # Viewsets use a single write gate; roles are configured with the more
-    # specific actions shown in the Admin panel.
-    "inventory.write": ("inventory.adjust", "inventory.import"),
-    "inventory.product.create": ("products.write", "inventory.write"),
-    "inventory.product.edit": ("products.write", "inventory.write"),
-    "inventory.product.delete": ("products.write", "inventory.write"),
-    "inventory.receive": ("warehouse.receive", "inventory.write"),
-    "inventory.import.products": ("inventory.import", "inventory.write"),
-    "inventory.import.received": ("inventory.import", "inventory.write"),
-    "orders.write": ("orders.create", "orders.approve", "orders.dispatch", "orders.status.update"),
-    # The shared orders endpoint serves both the Orders list and Received Orders.
-    "orders.received.view": ("orders.view", "orders.approve"),
-    "production.write": ("production.start", "production.complete"),
+    "inventory.write": (
+        "inventory.manage", "inventory.product.create", "inventory.import.products",
+        "inventory.receive", "inventory.import.received", "inventory.adjust",
+        "inventory.product.edit", "inventory.product.delete", "inventory.import",
+    ),
+    "inventory.manage": ("inventory.write",),
+    "inventory.view": ("inventory.manage",),
+    "inventory.product.create": ("inventory.manage", "products.write", "inventory.write"),
+    "inventory.import.products": ("inventory.manage", "inventory.import", "inventory.write"),
+    "inventory.receive": ("inventory.manage", "warehouse.receive", "inventory.write"),
+    "inventory.import.received": ("inventory.manage", "inventory.import", "warehouse.receive", "inventory.write"),
+    "inventory.adjust": ("inventory.manage", "inventory.write"),
+    "inventory.product.edit": ("inventory.manage", "products.write", "inventory.write"),
+    "inventory.product.delete": ("inventory.manage", "products.write", "inventory.write"),
+    # Legacy broad write permission remains compatible with the new granular permissions.
+    "orders.write": (
+        "orders.create", "orders.create.post", "orders.create.email", "orders.manage",
+        "orders.dispatch", "orders.status.update",
+    ),
+    "orders.create.post": ("orders.create", "orders.write"),
+    "orders.create.email": ("orders.create", "orders.write"),
+    "orders.list": (
+        "orders.view", "orders.manage", "orders.high_priority.manage",
+        "received_orders.view_received", "received_orders.view_accepted",
+        "received_orders.view_rejected", "received_orders.manage", "orders.approve",
+        "orders.dispatch", "orders.status.update",
+    ),
+    "orders.read": ("orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"),
+    "orders.transition": ("orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"),
+    "orders.view": ("orders.manage",),
+    "received_orders.access": (
+        "received_orders.view_received", "received_orders.view_accepted",
+        "received_orders.view_rejected", "received_orders.manage", "orders.approve",
+    ),
+    "received_orders.manage": ("orders.approve", "received_orders.actions"),
+    # Backward compatibility for roles created before the four-level model.
+    "received_orders.actions": ("received_orders.manage", "orders.approve"),
+    "received_orders.view_accepted": ("received_orders.manage", "orders.approve"),
+    "received_orders.view_rejected": ("received_orders.manage", "orders.approve"),
+    "received_orders.view_received": ("received_orders.manage", "orders.approve"),
 }
 
 def role_permission_codes(role):
@@ -39,10 +62,18 @@ def role_permission_codes(role):
         try:
             configured = json.loads(definition.permissions_json or "[]")
             if isinstance(configured, list):
-                return set(str(code) for code in configured)
+                codes = set(str(code) for code in configured)
+                if "received_orders.actions" in codes:
+                    codes.discard("received_orders.actions")
+                    codes.add("received_orders.manage")
+                return codes
         except (TypeError, ValueError):
             pass
-    return set(PermissionRule.objects.filter(role=role, enabled=True).values_list("code", flat=True))
+    codes = set(PermissionRule.objects.filter(role=role, enabled=True).values_list("code", flat=True))
+    if "received_orders.actions" in codes:
+        codes.discard("received_orders.actions")
+        codes.add("received_orders.manage")
+    return codes
 
 
 def user_can(user, code):
