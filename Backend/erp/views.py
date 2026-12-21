@@ -584,11 +584,16 @@ def _excel_records(upload):
                 headers = preview[header_index]
                 keys = [_normalise_excel_header(value) for value in headers]
                 next_header = header_rows[section_index + 1] if section_index + 1 < len(header_rows) else len(preview)
+                # Section titles in real stock workbooks often share their row
+                # with a report date in a far-right cell. Treat the first text
+                # cell as the section title and ignore date/numeric metadata.
                 title = ""
                 for title_row in reversed(preview[:header_index]):
-                    populated = [value for value in title_row if value not in (None, "")]
-                    if len(populated) == 1:
-                        title = str(populated[0]).strip()
+                    first_value = next((value for value in title_row if value not in (None, "")), None)
+                    if first_value is None:
+                        continue
+                    if isinstance(first_value, str) and _normalise_excel_header(first_value) not in known_headers:
+                        title = first_value.strip()
                         break
                 for offset in range(header_index + 1, next_header):
                     values_row = preview[offset]
@@ -648,32 +653,45 @@ def preview_inventory_import(request):
     for row_number, row in records:
         try:
             if kind == "products":
+                section_title = str(_excel_value(row, "report title", "sheet name", default="")).strip()
+                explicit_name = str(_excel_value(row, "item name", "product name", "product", "name", default="")).strip()
+                thickness = str(_excel_value(row, "thickness", "thickness mm", default="")).strip()
+                width = _excel_value(row, "width", "width mm", default="")
+                length = _excel_value(row, "length", "length meters", "length m", default="")
+                size = str(_excel_value(row, "size", "dimension", default="")).strip()
+                if not size:
+                    dimensions = []
+                    if width not in (None, ""): dimensions.append(f"{width} mm")
+                    if length not in (None, ""): dimensions.append(f"{length} mtr")
+                    size = " x ".join(dimensions)
+                # A section title (e.g. Black Gasket) plus its dimensions is
+                # sufficient product identity. Never ask the user to type a name.
+                variant = " x ".join(part for part in [f"{thickness} mm" if thickness else "", size] if part)
+                generated_name = section_title
+                if generated_name and variant:
+                    generated_name = f"{generated_name} - {variant}"
                 item = {
-                    "name": str(_excel_value(row, "item name", "product name", "product", "name", default=_excel_value(row, "report title", "sheet name"))).strip(),
+                    "name": explicit_name or generated_name,
                     "sku": str(_excel_value(row, "sku", "item code", "product code")).strip(),
-                    "product_type": str(_excel_value(row, "type", "product type", "category", default="raw-material")).strip(),
+                    "product_type": str(_excel_value(row, "type", "product type", "category", default="raw-material")).strip() or "raw-material",
                     "quantity": str(_excel_value(row, "quantity", "qty", "opening stock", "available stock", "current stock", "stock", default=0)),
                     "unit": str(_excel_value(row, "unit", "uom", "units of measure", "unit of measure", default="pcs")).strip() or "pcs",
                     "minimum_stock": str(_excel_value(row, "minimum stock", "min stock", "reorder level", default=0)),
                     "liner_type": str(_excel_value(row, "liner type", "liner", default="General")).strip() or "General",
-                    "thickness": str(_excel_value(row, "thickness", "thickness mm", default="")),
-                    "size": str(_excel_value(row, "size", "dimension", default="")).strip(),
+                    "thickness": thickness,
+                    "size": size,
                     "color": str(_excel_value(row, "color", "colour", default="")).strip(),
                     "location": str(_excel_value(row, "location", "warehouse", default="")).strip(),
                 }
+                if not item["color"] and section_title:
+                    title_lower = section_title.lower()
+                    item["color"] = next((shade for shade in ("black", "blue", "white", "red", "green", "yellow", "silver") if shade in title_lower), "")
+                # Ignore spacer / subtotal rows that have no product dimensions
+                # and no explicit product identity instead of creating a fake item.
+                if not explicit_name and not item["sku"] and not thickness and not size:
+                    continue
                 if not item["name"]:
-                    item["name"] = str(_excel_value(row, "report title", "sheet name", default="")).strip()
-                if not item["size"]:
-                    width = _excel_value(row, "width", "width mm", default="")
-                    length = _excel_value(row, "length", "length meters", "length m", default="")
-                    if width not in (None, "") and length not in (None, ""):
-                        item["size"] = f"{width} mm x {length} mtr"
-                    elif width not in (None, ""):
-                        item["size"] = f"{width} mm"
-                    elif length not in (None, ""):
-                        item["size"] = f"{length} mtr"
-                if not item["name"]: raise ValueError("Item Name is required. Add a product name column or a title above the table.")
-                if not item["product_type"]: raise ValueError("Product Type is required.")
+                    item["name"] = f"{sheet.title} - {variant or f'Row {row_number}'}"
                 _excel_decimal(item["quantity"], "Quantity")
                 _excel_decimal(item["minimum_stock"], "Minimum Stock")
                 if item["thickness"]: _excel_decimal(item["thickness"], "Thickness")
@@ -729,13 +747,17 @@ def commit_inventory_import(request):
                 with transaction.atomic():
                     product = Product.objects.filter(sku=sku).first() if sku else Product.objects.filter(name__iexact=name, product_type=product_type, is_active=True).first()
                     if product:
+                        if str(row.get("_duplicate_action", "")).lower() != "merge":
+                            raise ValueError("This product already exists. Select it in the duplicate review and choose Merge, or remove it from the import.")
                         for key, value in values.items(): setattr(product, key, value)
                         product.is_active = True; product.save()
                         inv, _ = Inventory.objects.get_or_create(product=product)
-                        delta = quantity - inv.quantity
+                        # Merge means add imported opening stock to the existing balance.
+                        new_quantity = inv.quantity + quantity
+                        delta = quantity
                         if delta:
-                            inv.quantity = quantity; inv.save(update_fields=["quantity", "updated_at"])
-                            StockMovement.objects.create(product=product, quantity_change=delta, quantity_after=quantity, movement_type="import", note="Reviewed Excel product import")
+                            inv.quantity = new_quantity; inv.save(update_fields=["quantity", "updated_at"])
+                            StockMovement.objects.create(product=product, quantity_change=delta, quantity_after=new_quantity, movement_type="import", note="Merged reviewed Excel product import")
                         updated += 1
                     else:
                         sku = sku or f"IMP-{secrets.token_hex(6).upper()}"
