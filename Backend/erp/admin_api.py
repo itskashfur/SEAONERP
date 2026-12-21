@@ -30,6 +30,15 @@ BUILTIN_PERMISSION_CATALOGUE = [
     ("received_orders.view_received", "View Received Order", "Received Orders"),
     ("received_orders.view_accepted", "View Accepted Order", "Received Orders"),
     ("received_orders.view_rejected", "View Rejected Order", "Received Orders"),
+    ("inventory.view", "View Inventory", "Inventory"),
+    ("inventory.manage", "Manage Inventory - Overall Access", "Inventory"),
+    ("inventory.product.create", "Add Product", "Inventory"),
+    ("inventory.import.products", "Import Products", "Inventory"),
+    ("inventory.receive", "Receive Stock", "Inventory"),
+    ("inventory.import.received", "Import Received Stock", "Inventory"),
+    ("inventory.adjust", "Adjust Inventory", "Inventory"),
+    ("inventory.product.edit", "Edit Product", "Inventory"),
+    ("inventory.product.delete", "Delete Product", "Inventory"),
 ]
 
 def admin_required(request, code="users.manage"):
