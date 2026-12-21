@@ -5,13 +5,27 @@
  * parsing and error handling stay in one place.
  */
 const API = {
+  async upload(path, file) {
+    const token = localStorage.getItem("seaon_access_token");
+    const body = new FormData();
+    body.append("file", file);
+    const response = await fetch(`/api${path}`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body,
+    });
+    const raw = await response.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch { data = { detail: `Request failed (${response.status})` }; }
+    if (!response.ok) throw new Error(data.detail || data.message || `Upload failed (${response.status})`);
+    return data;
+  },
   // Central request wrapper: adds JWT auth, parses JSON, refreshes expired
   // access tokens once, and turns API failures into readable Error messages.
   async request(path, options = {}) {
     let token = localStorage.getItem("seaon_access_token");
-    const isFormData = options.body instanceof FormData;
     const headers = {
-      ...(isFormData ? {} : { "Content-Type": "application/json" }),
+      "Content-Type": "application/json",
       ...(options.headers || {}),
     };
 
@@ -86,10 +100,10 @@ const API = {
   },
 
   auth: {
-    login: (email, password) =>
+    login: (username, password) =>
       API.request("/auth/login/", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ username, password }),
       }),
 
     me: (options = {}) => API.request("/auth/me/", options),
@@ -128,23 +142,15 @@ const API = {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    importProducts: (file) => {
-      const body = new FormData();
-      body.append("file", file);
-      return API.request("/inventory/import/products/", { method: "POST", body });
-    },
-    importReceived: (file) => {
-      const body = new FormData();
-      body.append("file", file);
-      return API.request("/inventory/import/received-stock/", { method: "POST", body });
-    },
+    importProducts: (file) => API.upload("/inventory/import/products/", file),
+    importReceived: (file) => API.upload("/inventory/import/received/", file),
     consume: (data) => API.request("/inventory/fifo/consume/", { method: "POST", body: JSON.stringify(data) }),
   },
 
   orders: {
     list: () => API.request("/orders/"),
     create: (data) => API.request("/orders/", { method: "POST", body: JSON.stringify(data) }),
-    accept: (id) => API.request(`/orders/${id}/accept/`, { method: "POST" }),
+    accept: (id, linkInventory = true) => API.request(`/orders/${id}/accept/`, { method: "POST", body: JSON.stringify({ link_inventory: linkInventory }) }),
     // Reject a received order and persist the supplied reason.
     reject: (id, reason) =>
       API.request(`/orders/${id}/reject/`, {
