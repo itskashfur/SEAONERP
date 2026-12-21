@@ -566,7 +566,6 @@ def _excel_records(upload):
         "unit", "uom", "thickness_mm", "width_mm", "length_meters",
         "received_quantity", "received_qty", "vendor", "supplier"
     }
-    quantity_headers = {"quantity", "qty", "available_stock", "current_stock", "opening_stock", "received_quantity", "received_qty", "stock"}
 
     try:
         for sheet in workbook.worksheets:
@@ -577,7 +576,9 @@ def _excel_records(upload):
             for index, candidate in enumerate(preview):
                 keys = [_normalise_excel_header(value) for value in candidate]
                 score = len({key for key in keys if key in known_headers})
-                if score >= 2 and any(key in quantity_headers for key in keys):
+                # A table is recognizable from its column labels alone. Quantity
+                # is optional: many stock sheets contain dimensions/minimums only.
+                if score >= 2:
                     header_rows.append(index)
 
             for section_index, header_index in enumerate(header_rows):
@@ -609,8 +610,8 @@ def _excel_records(upload):
     finally:
         workbook.close()
 
-    if not records:
-        raise ValueError("No table with recognizable column headings and quantity data was found. Add headings such as Product, Quantity and Unit, then try again.")
+    # An empty workbook is a valid preview result; callers can show an empty
+    # editable preview instead of forcing users to add mandatory columns.
     return records
 
 
@@ -641,19 +642,22 @@ def preview_inventory_import(request):
         return Response({"detail": "Choose a valid import type."}, status=400)
     if not user_can(request.user, permission):
         return Response({"detail": "Permission denied."}, status=403)
-    upload = request.FILES.get("file")
-    if not upload:
-        return Response({"detail": "Choose an Excel file to import."}, status=400)
-    try:
-        records = _excel_records(upload)
-    except Exception as exc:
-        return Response({"detail": str(exc)}, status=400)
+    uploads = request.FILES.getlist("files") or ([request.FILES["file"]] if request.FILES.get("file") else [])
+    if not uploads:
+        return Response({"detail": "Choose one or more Excel files to import."}, status=400)
+    records = []
+    for upload in uploads:
+        try:
+            records.extend(_excel_records(upload))
+        except Exception as exc:
+            return Response({"detail": f"{upload.name}: {exc}"}, status=400)
 
     rows, errors = [], []
     for row_number, row in records:
         try:
             if kind == "products":
-                section_title = str(_excel_value(row, "report title", "sheet name", default="")).strip()
+                section_title = str(row.get("_report_title", "") or _excel_value(row, "report title", "sheet name", default="")).strip()
+                sheet_name = str(row.get("_sheet_name", "Sheet") or "Sheet").strip()
                 explicit_name = str(_excel_value(row, "item name", "product name", "product", "name", default="")).strip()
                 thickness = str(_excel_value(row, "thickness", "thickness mm", default="")).strip()
                 width = _excel_value(row, "width", "width mm", default="")
@@ -672,7 +676,9 @@ def preview_inventory_import(request):
                     generated_name = f"{generated_name} - {variant}"
                 item = {
                     "name": explicit_name or generated_name,
-                    "sku": str(_excel_value(row, "sku", "item code", "product code")).strip(),
+                    # SKU is intentionally ignored; it is optional and is not
+                    # displayed or required by the import workflow.
+                    "sku": "",
                     "product_type": str(_excel_value(row, "type", "product type", "category", default="raw-material")).strip() or "raw-material",
                     "quantity": str(_excel_value(row, "quantity", "qty", "opening stock", "available stock", "current stock", "stock", default=0)),
                     "unit": str(_excel_value(row, "unit", "uom", "units of measure", "unit of measure", default="pcs")).strip() or "pcs",
@@ -682,19 +688,21 @@ def preview_inventory_import(request):
                     "size": size,
                     "color": str(_excel_value(row, "color", "colour", default="")).strip(),
                     "location": str(_excel_value(row, "location", "warehouse", default="")).strip(),
+                    "source_data": {key: str(value) for key, value in row.items() if not key.startswith("_") and value not in (None, "")},
                 }
                 if not item["color"] and section_title:
                     title_lower = section_title.lower()
                     item["color"] = next((shade for shade in ("black", "blue", "white", "red", "green", "yellow", "silver") if shade in title_lower), "")
                 # Ignore spacer / subtotal rows that have no product dimensions
                 # and no explicit product identity instead of creating a fake item.
-                if not explicit_name and not item["sku"] and not thickness and not size:
+                # Keep rows with any extracted business data. Missing columns
+                # remain empty/defaulted rather than producing validation errors.
+                if not any(str(value).strip() for key, value in item.items() if key not in {"sku"}):
                     continue
                 if not item["name"]:
-                    item["name"] = f"{sheet.title} - {variant or f'Row {row_number}'}"
-                _excel_decimal(item["quantity"], "Quantity")
-                _excel_decimal(item["minimum_stock"], "Minimum Stock")
-                if item["thickness"]: _excel_decimal(item["thickness"], "Thickness")
+                    item["name"] = f"{section_title or sheet_name} - {variant or f'Row {row_number}'}"
+                # Keep source values as-is in preview. Missing or differently
+                # formatted values must not block extraction.
             else:
                 item = {
                     "sku": str(_excel_value(row, "sku", "item code", "product code")).strip(),
@@ -707,9 +715,10 @@ def preview_inventory_import(request):
                     "expiry_date": (_excel_value(row, "expiry date", "expiry", default="").date().isoformat() if hasattr(_excel_value(row, "expiry date", "expiry", default=""), "date") else str(_excel_value(row, "expiry date", "expiry", default=""))),
                     "reference": str(_excel_value(row, "reference", "grn", "purchase reference", default="")).strip(),
                 }
-                if not item["sku"] and not item["name"]: raise ValueError("Provide SKU or Item Name.")
-                if _excel_decimal(item["quantity"], "Received Quantity") <= 0: raise ValueError("Received Quantity must be greater than zero.")
-                _excel_decimal(item["unit_cost"], "Unit Cost")
+                # Received-stock preview is permissive too. Blank fields are
+                # preserved for editing; incomplete rows are skipped at commit.
+                if not item["name"]:
+                    item["name"] = f"{row.get('_report_title') or row.get('_sheet_name') or 'Imported item'} - {row_number}"
             rows.append(item)
         except Exception as exc:
             errors.append({"row": row_number, "error": str(exc)})
@@ -738,12 +747,19 @@ def commit_inventory_import(request):
                 product_type = str(row.get("product_type", "raw-material")).strip().lower().replace(" ", "-")
                 sku = str(row.get("sku", "")).strip()
                 unit = str(row.get("unit", "pcs")).strip() or "pcs"
-                quantity = _excel_decimal(row.get("quantity", 0), "Quantity")
-                minimum = _excel_decimal(row.get("minimum_stock", 0), "Minimum Stock")
-                thickness = _excel_decimal(row.get("thickness"), "Thickness") if str(row.get("thickness", "")).strip() else None
-                if not name: raise ValueError("Item Name is required.")
-                if not product_type or len(product_type) > 30: raise ValueError("Product Type is required and must be 30 characters or fewer.")
-                values = {"name":name,"product_type":product_type,"unit":unit,"minimum_stock":minimum,"location":str(row.get("location", "")).strip(),"thickness":thickness,"size":str(row.get("size", "")).strip(),"color":str(row.get("color", "")).strip(),"liner_type":str(row.get("liner_type", "General")).strip() or "General"}
+                def import_number(value):
+                    try: return _excel_decimal(value, "Value")
+                    except ValueError: return Decimal("0")
+                quantity = import_number(row.get("quantity", 0))
+                minimum = import_number(row.get("minimum_stock", 0))
+                thickness = import_number(row.get("thickness")) if str(row.get("thickness", "")).strip() else None
+                if not name:
+                    name = f"Imported item {index}"
+                    values_name = name
+                else:
+                    values_name = name
+                if not product_type or len(product_type) > 30: product_type = "raw-material"
+                values = {"name":values_name,"product_type":product_type,"unit":unit,"minimum_stock":minimum,"location":str(row.get("location", "")).strip(),"thickness":thickness,"size":str(row.get("size", "")).strip(),"color":str(row.get("color", "")).strip(),"liner_type":str(row.get("liner_type", "")).strip(),"excel_data":row.get("source_data") or {}}
                 with transaction.atomic():
                     product = Product.objects.filter(sku=sku).first() if sku else Product.objects.filter(name__iexact=name, product_type=product_type, is_active=True).first()
                     if product:
@@ -767,10 +783,15 @@ def commit_inventory_import(request):
                 sku = str(row.get("sku", "")).strip(); name = str(row.get("name", "")).strip()
                 product = Product.objects.filter(sku=sku, is_active=True).first() if sku else None
                 if product is None and name: product = Product.objects.filter(name__iexact=name, is_active=True).first()
-                if product is None: raise ValueError("Product was not found. Provide a matching SKU or product name.")
-                quantity = _excel_decimal(row.get("quantity"), "Received Quantity")
-                if quantity <= 0: raise ValueError("Received Quantity must be greater than zero.")
-                unit_cost = _excel_decimal(row.get("unit_cost", 0), "Unit Cost")
+                if product is None or row.get("quantity") in (None, ""):
+                    # No required fields in the source workbook: leave incomplete
+                    # received-stock rows in preview and skip them at commit.
+                    continue
+                try: quantity = _excel_decimal(row.get("quantity"), "Received Quantity")
+                except ValueError: continue
+                if quantity <= 0: continue
+                try: unit_cost = _excel_decimal(row.get("unit_cost", 0), "Unit Cost")
+                except ValueError: unit_cost = Decimal("0")
                 received_date = str(row.get("received_date", "")).strip() or None
                 expiry_date = str(row.get("expiry_date", "")).strip() or None
                 if received_date:
