@@ -7,8 +7,9 @@ from django.contrib.auth.models import User
 from django.utils import timezone
 from decimal import Decimal
 from rest_framework import viewsets
-from rest_framework.decorators import action,api_view,permission_classes
+from rest_framework.decorators import action,api_view,permission_classes,parser_classes
 from rest_framework.permissions import AllowAny
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from .models import *
 from .serializers import *
@@ -28,15 +29,12 @@ def user_data(user): return UserSerializer(user).data
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def login(request):
-    """Authenticate by username (or legacy email) and issue access/refresh JWTs."""
-    identifier = str(request.data.get("username") or request.data.get("email") or request.data.get("identifier") or "").strip()
-    password = str(request.data.get("password", ""))
-    user = User.objects.filter(username__iexact=identifier).first()
-    # Keep compatibility with older accounts that used an email as their username.
-    if user is None and "@" in identifier:
-        user = User.objects.filter(email__iexact=identifier).first()
-    if not user or not user.is_active or not authenticate(username=user.username, password=password):
-        return Response({"detail":"Invalid username or password."},status=401)
+    """Authenticate by email/password and issue access/refresh JWTs."""
+    email=str(request.data.get("email","")).strip()
+    password=str(request.data.get("password",""))
+    user=User.objects.filter(email__iexact=email).first()
+    if not user or not user.is_active or not authenticate(username=user.username,password=password):
+        return Response({"detail":"Invalid email or password."},status=401)
 
     try:
         refresh=jwt.encode(
@@ -88,8 +86,8 @@ def change_password(request):
     new_password = str(request.data.get("new_password", ""))
     if not current_password or not new_password:
         return Response({"detail": "Current and new passwords are required."}, status=400)
-    if len(new_password) < 6:
-        return Response({"detail": "New password must contain at least 6 characters."}, status=400)
+    if len(new_password) < 8:
+        return Response({"detail": "New password must contain at least 8 characters."}, status=400)
     if not request.user.check_password(current_password):
         return Response({"detail": "Current password is incorrect."}, status=400)
     if current_password == new_password:
@@ -103,7 +101,15 @@ def change_password(request):
 class ProductViewSet(viewsets.ModelViewSet):
     queryset=Product.objects.filter(is_active=True).order_by("name"); serializer_class=ProductSerializer
     def get_permissions(self):
-        self.required_permission="products.read" if self.action in ("list","retrieve") else "products.write"; return [RolePermission()]
+        self.required_permission = {
+            "list": "products.read",
+            "retrieve": "products.read",
+            "create": "inventory.product.create",
+            "update": "inventory.product.edit",
+            "partial_update": "inventory.product.edit",
+            "destroy": "inventory.product.delete",
+        }.get(self.action, "products.read")
+        return [RolePermission()]
     def create(self,request,*a,**k):
         data=request.data.copy()
         for key in ("minimum_stock","quantity","thickness"):
@@ -192,62 +198,8 @@ class InventoryViewSet(viewsets.ReadOnlyModelViewSet):
 
 class OrderViewSet(viewsets.ModelViewSet):
     queryset=Order.objects.select_related("product").order_by("-created_at"); serializer_class=OrderSerializer
-
     def get_permissions(self):
-        if self.action == "list":
-            self.required_permission = "orders.list"
-        elif self.action in ("accept", "reject", "hold", "release"):
-            self.required_permission = "received_orders.manage"
-        elif self.action == "transition":
-            self.required_permission = "orders.transition"
-        elif self.action in ("retrieve", "availability"):
-            self.required_permission = "orders.read"
-        elif self.action == "create":
-            channel = str(self.request.data.get("order_channel") or "post").strip().lower()
-            self.required_permission = "orders.create.email" if channel == "email" else "orders.create.post"
-        else:
-            self.required_permission = "orders.manage"
-        return [RolePermission()]
-
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        role = getattr(getattr(self.request.user, "profile", None), "role", "viewer")
-        from .permissions import role_permission_codes
-        codes = role_permission_codes(role)
-        if "*" in codes:
-            return queryset
-
-        if self.action == "list":
-            # Build a union of the exact sections granted to this role. A role
-            # can be scoped to Received Orders, Live Orders, or both.
-            from django.db.models import Q
-            visibility = Q(pk__in=[])
-            received_codes = {
-                "received_orders.view_received", "received_orders.view_accepted",
-                "received_orders.view_rejected", "received_orders.manage", "orders.approve",
-            }
-            has_received_scope = bool(codes & received_codes)
-            if "received_orders.manage" in codes or "orders.approve" in codes:
-                visibility |= Q(status="pending-acceptance") | (Q(received_status="accepted") & ~Q(status="pending-acceptance")) | Q(received_status="rejected") | Q(status="rejected")
-            else:
-                if "received_orders.view_received" in codes:
-                    visibility |= Q(status="pending-acceptance")
-                if "received_orders.view_accepted" in codes:
-                    visibility |= Q(received_status="accepted") & ~Q(status="pending-acceptance")
-                if "received_orders.view_rejected" in codes:
-                    visibility |= Q(received_status="rejected") | Q(status="rejected")
-
-            live_scope = bool(codes & {"orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"})
-            if live_scope:
-                live = ~Q(status="pending-acceptance") & ~Q(status="rejected")
-                if "orders.manage" not in codes and "orders.view" not in codes and "orders.high_priority.manage" in codes:
-                    live &= Q(priority__iexact="high")
-                visibility |= live
-            return queryset.filter(visibility)
-
-        if self.action in ("transition", "retrieve") and "orders.manage" not in codes and "orders.high_priority.manage" in codes and "orders.view" not in codes:
-            return queryset.filter(priority__iexact="high")
-        return queryset
+        self.required_permission="orders.received.view" if self.action == "list" else ("orders.view" if self.action in ("retrieve","availability") else "orders.write"); return [RolePermission()]
 
     @action(detail=False,methods=["get"])
     def availability(self,request):
@@ -270,41 +222,35 @@ class OrderViewSet(viewsets.ModelViewSet):
         order_type={"manufactured":"semi-finished","readymade":"finished"}.get(order_type,order_type)
         if order_type not in ("semi-finished", "finished"):
             raise ValidationError({"detail":"Order type must be Semi-Finished or Finished."})
-        # One short public reference is shared by all product lines submitted
-        # together. The first request generates it; subsequent requests reuse it.
-        group_code = str(data.get("order_group_code") or "").strip().upper()
-        if group_code:
-            if len(group_code) != 4 or not group_code.isalnum():
-                raise ValidationError({"order_group_code": "Order reference must contain exactly four letters or numbers."})
-            existing = Order.objects.filter(order_group_code=group_code).first()
-            if existing and existing.customer_name != serializer.validated_data.get("customer_name"):
-                raise ValidationError({"order_group_code": "This order reference belongs to another customer."})
-        else:
-            alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-            for _ in range(100):
-                candidate = "".join(secrets.choice(alphabet) for _ in range(4))
-                if not Order.objects.filter(order_group_code=candidate).exists():
-                    group_code = candidate
-                    break
-            if not group_code:
-                raise ValidationError({"detail": "Could not generate an order reference. Please try again."})
         order=serializer.save(order_number=f"ORD-{secrets.token_hex(5).upper()}",
-                              order_group_code=group_code, order_type=order_type,status="pending-acceptance")
+                              order_type=order_type,status="pending-acceptance")
         self._created_order=order
         vendor_emails=list(order.vendor_emails or [])
         if not vendor_emails and order.vendor_email: vendor_emails=[order.vendor_email]
         email_details=(f"CC Emails: {', '.join(vendor_emails) or 'Not Provided'}; "
                        f"Customer Email: {order.customer_email or 'Not Provided'}")
         Notification.objects.create(title="New order received",
-            message=f"{order.order_group_code or order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}",kind="order")
-        record_audit(self.request,"order.created","Orders",f"Created {order.order_group_code or order.order_number}; awaiting acceptance; {email_details}")
+            message=f"{order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}",kind="order")
+        record_audit(self.request,"order.created","Orders",f"Created {order.order_number}; awaiting acceptance; {email_details}")
         if order.customer_email or order.vendor_emails or order.vendor_whatsapp:
             transaction.on_commit(lambda order_id=order.pk: enqueue_order_notifications(order_id))
         self._notification_results={"email":{"status":"queued"},"whatsapp":{"status":"queued"}}
 
     def create(self,request,*args,**kwargs):
-        # Creating a received order is independent of BOM configuration and
-        # current stock. Inventory linkage is chosen later during acceptance.
+        # Preflight outside the atomic create transaction so a blocked order
+        # still leaves a persistent in-app notification.
+        try:
+            product=Product.objects.get(pk=request.data.get("product"))
+            quantity=Decimal(str(request.data.get("quantity", "0")))
+            order_type=str(request.data.get("order_type") or ("finished" if product.product_type in ("finished", "raw-material") else "semi-finished"))
+            check=order_availability(product,quantity,order_type)
+            if not check["available"]:
+                Notification.objects.create(title="Order blocked: insufficient stock",message=f"{request.data.get('customer_name','Customer')}: {product.name} x {quantity}. {check['message']}",kind="warning")
+                return Response({"detail":check["message"],"availability":check},status=400)
+        except Product.DoesNotExist:
+            return Response({"detail":"Select a valid product."},status=400)
+        except Exception as exc:
+            return Response({"detail":str(exc)},status=400)
         response=super().create(request,*args,**kwargs)
         if hasattr(self,"_notification_results"):
             response.data["notifications"]=self._notification_results
@@ -319,30 +265,15 @@ class OrderViewSet(viewsets.ModelViewSet):
         order=self.get_object()
         if order.status != "pending-acceptance":
             return Response({"detail":"Only orders in Received Order can be accepted."},status=400)
-        link_inventory = request.data.get("link_inventory", True)
-        if isinstance(link_inventory, str):
-            link_inventory = link_inventory.strip().lower() in {"1", "true", "yes", "on"}
-        else:
-            link_inventory = bool(link_inventory)
-
-        if link_inventory:
-            try:
-                create_order_workflow(order)
-            except Exception as exc:
-                return Response({"detail":str(exc)},status=400)
-        else:
-            # Accept the order without reserving/consuming stock, creating
-            # stock movements, or creating a production reservation.
-            order.status = "new-order"
-            order.save(update_fields=["status"])
-
-        order.inventory_linked = link_inventory
+        try:
+            create_order_workflow(order)
+        except Exception as exc:
+            return Response({"detail":str(exc)},status=400)
         order.received_status = "accepted"
-        order.save(update_fields=["inventory_linked", "received_status"])
+        order.save(update_fields=["received_status"])
         order.refresh_from_db()
-        acceptance_mode = "with inventory" if link_inventory else "without inventory"
-        Notification.objects.create(title="Order accepted",message=f"{order.order_group_code or order.order_number} was accepted {acceptance_mode} and moved to Orders.",kind="success")
-        record_audit(request,"order.accepted","Orders",f"Accepted {order.order_group_code or order.order_number} {acceptance_mode}")
+        Notification.objects.create(title="Order accepted",message=f"{order.order_number} was accepted and moved to Orders.",kind="success")
+        record_audit(request,"order.accepted","Orders",f"Accepted {order.order_number}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
@@ -358,8 +289,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.received_status = "rejected"
         order.rejection_reason = reason
         order.save(update_fields=["status", "received_status", "rejection_reason"])
-        Notification.objects.create(title="Order rejected", message=f"{order.order_group_code or order.order_number} was rejected. Reason: {reason}", kind="warning")
-        record_audit(request, "order.rejected", "Received Orders", f"Rejected {order.order_group_code or order.order_number}: {reason}")
+        Notification.objects.create(title="Order rejected", message=f"{order.order_number} was rejected. Reason: {reason}", kind="warning")
+        record_audit(request, "order.rejected", "Received Orders", f"Rejected {order.order_number}: {reason}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
@@ -370,8 +301,8 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail": "This order cannot be put on hold in its current state."}, status=400)
         order.received_status = "on-hold"
         order.save(update_fields=["received_status"])
-        Notification.objects.create(title="Order put on hold", message=f"{order.order_group_code or order.order_number} was put on hold.", kind="warning")
-        record_audit(request, "order.on_hold", "Received Orders", f"Put {order.order_group_code or order.order_number} on hold")
+        Notification.objects.create(title="Order put on hold", message=f"{order.order_number} was put on hold.", kind="warning")
+        record_audit(request, "order.on_hold", "Received Orders", f"Put {order.order_number} on hold")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["post"])
@@ -382,7 +313,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Only an on-hold order can be released."}, status=400)
         order.received_status = "pending" if order.status == "pending-acceptance" else "accepted"
         order.save(update_fields=["received_status"])
-        record_audit(request, "order.hold_released", "Received Orders", f"Released {order.order_group_code or order.order_number} from hold")
+        record_audit(request, "order.hold_released", "Received Orders", f"Released {order.order_number} from hold")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["patch"])
@@ -400,11 +331,11 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail":"Invalid order status transition. Follow In Production → Packed → Dispatched → Delivered."},status=400)
         if new_status=="dispatched" and order.status!="dispatched":
             WarehouseTransaction.objects.create(product=order.product,transaction_type="dispatch",
-                quantity=order.quantity,reference=order.order_group_code or order.order_number,notes="Order dispatched")
+                quantity=order.quantity,reference=order.order_number,notes="Order dispatched")
         order.status=new_status
         order.save(update_fields=["status"])
-        Notification.objects.create(title="Order status updated",message=f"{order.order_group_code or order.order_number} status changed to {new_status.replace('-', ' ')}.",kind="order")
-        record_audit(request,"order.status_changed","Orders",f"{order.order_group_code or order.order_number} -> {new_status}")
+        Notification.objects.create(title="Order status updated",message=f"{order.order_number} status changed to {new_status.replace('-', ' ')}.",kind="order")
+        record_audit(request,"order.status_changed","Orders",f"{order.order_number} -> {new_status}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["patch"])
@@ -505,7 +436,7 @@ def dashboard(request):
         "fifo_batches":InventoryBatch.objects.filter(remaining_quantity__gt=0).count(),
         "stock_health":stock_health(),
         "recent_orders":Order.objects.select_related("product").order_by("-created_at")[:8].values(
-            "id","order_number","order_group_code","customer_name","status","quantity","product__name","created_at"),
+            "id","order_number","customer_name","status","quantity","product__name","created_at"),
     })
 
 @api_view(["GET","POST"])
@@ -514,7 +445,7 @@ def batches(request):
     if request.method=="GET":
         if not user_can(request.user,"inventory.fifo"): return Response({"detail":"Permission denied."},status=403)
         return Response(BatchSerializer(InventoryBatch.objects.select_related("product").all()[:1000],many=True).data)
-    if not user_can(request.user,"inventory.adjust"): return Response({"detail":"Permission denied."},status=403)
+    if not user_can(request.user,"inventory.receive"): return Response({"detail":"Permission denied."},status=403)
     data=request.data
     try:
         product=Product.objects.get(pk=data.get("product"))
@@ -611,16 +542,13 @@ def warehouse(request):
 def delivery_challans(request, pk=None):
     """Create independent partial-dispatch challans and retain immutable print snapshots."""
     if request.method == "GET":
-        if not any(user_can(request.user, code) for code in (
-            "delivery_challan.view", "delivery_challan.overview",
-            "delivery_challan.create", "delivery_challan.manage",
-        )):
+        if not user_can(request.user, "orders.view"):
             return Response({"detail": "Permission denied."}, status=403)
         rows = DeliveryChallan.objects.filter(printed_at__isnull=False).select_related("order", "order__product").order_by("-issued_at")
         return Response(DeliveryChallanSerializer(rows, many=True).data)
 
     if request.method == "POST":
-        if not (user_can(request.user, "delivery_challan.create") or user_can(request.user, "delivery_challan.manage")):
+        if not user_can(request.user, "orders.dispatch"):
             return Response({"detail": "Permission denied."}, status=403)
         try:
             with transaction.atomic():
@@ -638,8 +566,7 @@ def delivery_challans(request, pk=None):
                     document_data={
                         "recipient": order.customer_name,
                         "particulars": order.product.name,
-                        "order_number": order.order_group_code or order.order_number,
-                        "order_group_code": order.order_group_code,
+                        "order_number": order.order_number,
                         "product_name": order.product.name,
                         "unit": order.product.unit,
                         "priority": order.priority,
@@ -647,12 +574,12 @@ def delivery_challans(request, pk=None):
                     },
                 )
                 record_audit(request, "delivery_challan.created", "Delivery Challan",
-                             f"Created {challan.challan_number} for {order.order_group_code or order.order_number}")
+                             f"Created {challan.challan_number} for {order.order_number}")
                 return Response(DeliveryChallanSerializer(challan).data, status=201)
         except Order.DoesNotExist:
             return Response({"detail": "Order not found."}, status=404)
 
-    if not (user_can(request.user, "delivery_challan.create") or user_can(request.user, "delivery_challan.manage")):
+    if not user_can(request.user, "orders.dispatch"):
         return Response({"detail": "Permission denied."}, status=403)
     if not pk:
         return Response({"detail": "Challan ID is required."}, status=400)
@@ -676,8 +603,7 @@ def delivery_challans(request, pk=None):
                     return Response({"detail": f"Quantity must be between 1 and the remaining ordered quantity ({remaining})."}, status=400)
                 # Merge a server-side snapshot of product/order facts with editable challan fields.
                 snapshot = {
-                    "order_number": order.order_group_code or order.order_number,
-                    "order_group_code": order.order_group_code,
+                    "order_number": order.order_number,
                     "order_date": order.created_at.isoformat(),
                     "customer_name": order.customer_name,
                     "product_name": order.product.name,
@@ -700,12 +626,12 @@ def delivery_challans(request, pk=None):
                     order.save(update_fields=["dispatched_quantity", "status"])
                     Notification.objects.create(
                         title="Delivery challan printed",
-                        message=f"{quantity} {order.product.unit} of {order.order_group_code or order.order_number} dispatched on {challan.challan_number}.",
+                        message=f"{quantity} {order.product.unit} of {order.order_number} dispatched on {challan.challan_number}.",
                         kind="success",
                     )
                 challan.save(update_fields=fields)
                 record_audit(request, f"delivery_challan.{action_name}", "Delivery Challan",
-                             f"{action_name.title()} {challan.challan_number} for {order.order_group_code or order.order_number}: {quantity}")
+                             f"{action_name.title()} {challan.challan_number} for {order.order_number}: {quantity}")
                 return Response(DeliveryChallanSerializer(challan).data)
             if action_name == "complete":
                 if not challan.printed_at:
@@ -743,10 +669,10 @@ def returns(request, pk=None):
             )
             Notification.objects.create(
                 title="Return requested",
-                message=f"Return #{item.id} was opened for {order.order_group_code or order.order_number} ({return_quantity} {order.product.unit}).",
+                message=f"Return #{item.id} was opened for {order.order_number} ({return_quantity} {order.product.unit}).",
                 kind="warning",
             )
-            record_audit(request, "return.created", "Returns", f"Created return for {order.order_group_code or order.order_number}")
+            record_audit(request, "return.created", "Returns", f"Created return for {order.order_number}")
             return Response(ReturnSerializer(item).data, status=201)
         except Order.DoesNotExist:
             return Response({"detail": "Select a valid order."}, status=400)
@@ -782,13 +708,13 @@ def returns(request, pk=None):
                 quantity_change=item.return_quantity,
                 quantity_after=inv.quantity,
                 movement_type="return-receive",
-                note=f"Return #{item.id} / {item.order.order_group_code or item.order.order_number}",
+                note=f"Return #{item.id} / {item.order.order_number}",
             )
             WarehouseTransaction.objects.create(
                 product=item.order.product,
                 transaction_type="return-receive",
                 quantity=item.return_quantity,
-                reference=item.order.order_group_code or item.order.order_number,
+                reference=item.order.order_number,
                 notes=f"Returned goods received for return #{item.id}",
             )
             item.return_stock_added = True
@@ -797,7 +723,7 @@ def returns(request, pk=None):
     if previous_status != item.status:
         Notification.objects.create(
             title="Return status updated",
-            message=f"Return #{item.id} for {item.order.order_group_code or item.order.order_number} is now {item.get_status_display()}.",
+            message=f"Return #{item.id} for {item.order.order_number} is now {item.get_status_display()}.",
             kind="info",
         )
     record_audit(request, "return.updated", "Returns", f"Updated return #{item.id} to {item.status}")
@@ -813,3 +739,130 @@ def reports(request):
         "production_by_status":{status:ProductionOrder.objects.filter(status=status).count() for status in ["in-progress","completed","cancelled"]},
         "returns_by_status":{status:ReturnRecord.objects.filter(status=status).count() for status in ["requested","received","inspection","repair","replacement","redelivery","closed"]},
     })
+
+
+# Excel import helpers. Column names are normalized so common spreadsheet
+# headings (Item Name, Product, Qty, Minimum Stock, etc.) are accepted.
+def _excel_rows(upload):
+    from openpyxl import load_workbook
+    from io import BytesIO
+    workbook = load_workbook(filename=BytesIO(upload.read()), read_only=True, data_only=True)
+    sheet = workbook.active
+    values = sheet.iter_rows(values_only=True)
+    headers = next(values, None)
+    if not headers:
+        raise ValueError("The Excel file is empty.")
+    def key(value):
+        return "".join(ch for ch in str(value or "").strip().lower() if ch.isalnum())
+    header_keys = [key(value) for value in headers]
+    rows = []
+    for row_number, values_row in enumerate(values, start=2):
+        if not any(value not in (None, "") for value in values_row):
+            continue
+        rows.append((row_number, {header_keys[i]: values_row[i] for i in range(min(len(header_keys), len(values_row))) if header_keys[i]}))
+    return rows
+
+def _excel_value(row, *names, default=""):
+    for name in names:
+        key = "".join(ch for ch in name.lower() if ch.isalnum())
+        if row.get(key) not in (None, ""):
+            return row[key]
+    return default
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser, FormParser])
+def import_inventory_products(request):
+    if not user_can(request.user, "inventory.import.products"):
+        return Response({"detail":"Permission denied."}, status=403)
+    upload = request.FILES.get("file")
+    if not upload or not upload.name.lower().endswith((".xlsx", ".xlsm")):
+        return Response({"detail":"Upload an .xlsx Excel file."}, status=400)
+    from django.db import transaction
+    from .services import create_product
+    created = updated = 0
+    try:
+        rows = _excel_rows(upload)
+        with transaction.atomic():
+            for row_number, row in rows:
+                name = str(_excel_value(row, "item name", "product name", "product", "name")).strip()
+                if not name:
+                    raise ValueError(f"Row {row_number}: Item Name is required.")
+                product_type = str(_excel_value(row, "type", "product type", default="raw-material")).strip().lower().replace(" ", "-")
+                unit = str(_excel_value(row, "unit", default="pcs")).strip()
+                supplied_sku = str(_excel_value(row, "sku", "item code", "product code")).strip()
+                sku = supplied_sku or f"SEA-IMP-{timezone.now():%y%m%d%H%M%S}-{row_number}"
+                quantity = Decimal(str(_excel_value(row, "quantity", "qty", "opening stock", default=0)))
+                minimum = Decimal(str(_excel_value(row, "minimum stock", "min stock", "reorder level", default=0)))
+                if not quantity.is_finite() or quantity < 0 or not minimum.is_finite() or minimum < 0:
+                    raise ValueError(f"Row {row_number}: Quantity and Minimum Stock must be non-negative numbers.")
+                data = {"name":name,"sku":sku,"product_type":product_type,"unit":unit,"minimum_stock":minimum,
+                        "color":str(_excel_value(row,"color",default="")),"liner_type":str(_excel_value(row,"liner type",default="General")),
+                        "size":str(_excel_value(row,"size",default="")),"location":str(_excel_value(row,"location",default="")),
+                        "thickness":_excel_value(row,"thickness",default=None)}
+                if supplied_sku:
+                    product = Product.objects.filter(sku=sku).first()
+                else:
+                    # Match the full variant identity, not just the name. Many
+                    # SEAON items share a name but differ by colour, size or liner.
+                    product = Product.objects.filter(
+                        name__iexact=name, is_active=True, product_type=product_type,
+                        color=data["color"], liner_type=data["liner_type"],
+                        size=data["size"], thickness=data["thickness"],
+                    ).first()
+                    if product:
+                        sku = product.sku
+                        data["sku"] = sku
+                if product:
+                    for key, value in data.items(): setattr(product, key, value)
+                    product.save()
+                    inv, _ = Inventory.objects.get_or_create(product=product)
+                    delta = quantity - inv.quantity
+                    inv.quantity = quantity; inv.save(update_fields=["quantity", "updated_at"])
+                    if delta: StockMovement.objects.create(product=product, quantity_change=delta, quantity_after=quantity, movement_type="import", note="Excel product import")
+                    updated += 1
+                else:
+                    data["quantity"] = quantity
+                    product = create_product(data)
+                    created += 1
+        record_audit(request,"inventory.products_imported","Inventory",f"Imported {created} new and updated {updated} products from Excel.")
+        return Response({"ok":True,"created":created,"updated":updated,"total":created+updated})
+    except Exception as exc:
+        return Response({"detail":str(exc)}, status=400)
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser, FormParser])
+def import_received_stock(request):
+    if not user_can(request.user, "inventory.import.received"):
+        return Response({"detail":"Permission denied."}, status=403)
+    upload = request.FILES.get("file")
+    if not upload or not upload.name.lower().endswith((".xlsx", ".xlsm")):
+        return Response({"detail":"Upload an .xlsx Excel file."}, status=400)
+    from django.db import transaction
+    from .services import receive_stock
+    imported = 0
+    try:
+        rows = _excel_rows(upload)
+        with transaction.atomic():
+            for row_number, row in rows:
+                sku = str(_excel_value(row,"sku","item code","product code")).strip()
+                name = str(_excel_value(row,"item name","product name","product","name")).strip()
+                product = Product.objects.filter(sku=sku).first() if sku else None
+                if not product and name:
+                    product = Product.objects.filter(name__iexact=name, is_active=True).first()
+                if not product:
+                    raise ValueError(f"Row {row_number}: Product not found. Include a valid SKU or exact product name.")
+                quantity = Decimal(str(_excel_value(row,"quantity","qty","received quantity",default=0)))
+                if not quantity.is_finite() or quantity <= 0:
+                    raise ValueError(f"Row {row_number}: Quantity must be greater than zero.")
+                receive_stock(product, quantity,
+                    str(_excel_value(row,"vendor","supplier")),
+                    str(_excel_value(row,"batch code","batch")),
+                    Decimal(str(_excel_value(row,"unit cost","cost",default=0) or 0)),
+                    _excel_value(row,"received date",default=None) or None,
+                    _excel_value(row,"expiry date",default=None) or None,
+                    str(_excel_value(row,"reference","grn","purchase order")))
+                imported += 1
+        record_audit(request,"inventory.received_stock_imported","Inventory",f"Imported {imported} received stock rows from Excel.")
+        return Response({"ok":True,"imported":imported})
+    except Exception as exc:
+        return Response({"detail":str(exc)}, status=400)
