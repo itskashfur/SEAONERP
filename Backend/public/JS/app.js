@@ -369,9 +369,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
           </div>
           <div class="inventory-actions">
             ${inventoryCan("inventory.product.create") ? '<button class="btn primary" data-action="add-product">+ Add Product</button>' : ""}
-            ${inventoryCan("inventory.import.products") ? '<button class="btn" data-action="import-products">Import Products</button>' : ""}
             ${inventoryCan("inventory.receive") ? '<button class="btn" data-action="receive">Receive Stock</button>' : ""}
-            ${inventoryCan("inventory.import.received") ? '<button class="btn" data-action="import-received">Import Received Stock</button>' : ""}
           </div>
         </div>
         <div class="card"><div class="table-wrap"><table class="data-table">
@@ -403,8 +401,6 @@ document.addEventListener("DOMContentLoaded", async()=>{
     $("#invSearch").oninput=draw; $("#invFilter").onchange=draw; draw(); updateInventorySummary();
     pageEl.querySelector('[data-action="add-product"]')?.addEventListener("click",addProduct);
     pageEl.querySelector('[data-action="receive"]')?.addEventListener("click",receiveStock);
-    pageEl.querySelector('[data-action="import-products"]')?.addEventListener("click",()=>chooseInventoryFile("products"));
-    pageEl.querySelector('[data-action="import-received"]')?.addEventListener("click",()=>chooseInventoryFile("received"));
     $("#openBomSection")?.addEventListener("click",()=>loadPage("bom"));
   }
 
@@ -414,21 +410,48 @@ document.addEventListener("DOMContentLoaded", async()=>{
     document.body.appendChild(input);
     input.onchange=async()=>{
       const file=input.files?.[0]; if(!file){input.remove();return;}
-      const label=kind==="products"?"products":"received stock";
       try{
-        const result=kind==="products"?await API.inventory.importProducts(file):await API.inventory.importReceived(file);
-        const errors=result.errors||[];
-        toast(`${result.imported||0} ${label} row(s) imported${errors.length?`; ${errors.length} row(s) need attention`:""}.`,errors.length?"error":"success");
-        if(errors.length){
-          const detail=errors.slice(0,12).map(item=>`Row ${item.row}: ${item.error}`).join("\n");
-          window.alert(`Import completed with some row errors:\n\n${detail}${errors.length>12?"\n...":""}`);
-        }
-        await loadPage("inventory");
-      }catch(error){toast(error.message||"Excel import failed.","error");}
+        const result=await API.inventory.previewImport(kind,file);
+        if(!result.rows?.length){toast("No data rows were found in this Excel file.","error");return;}
+        showInventoryImportPreview(kind,result.rows,result.errors||[],file.name);
+      }catch(error){toast(error.message||"Could not read Excel file.","error");}
       finally{input.remove();}
     };
     input.click();
   }
+
+  function showInventoryImportPreview(kind, rows, errors, fileName){
+    const columns=kind==="products"
+      ? [["name","Item Name"],["sku","SKU"],["product_type","Type"],["quantity","Quantity"],["unit","Unit"],["minimum_stock","Minimum Stock"],["liner_type","Liner Type"],["thickness","Thickness"],["size","Size"],["color","Color"],["location","Location"]]
+      : [["sku","SKU"],["name","Item Name"],["quantity","Received Qty"],["vendor","Vendor"],["batch_code","Batch Code"],["unit_cost","Unit Cost"],["received_date","Received Date"],["expiry_date","Expiry Date"],["reference","Reference"]];
+    const rowsHtml=rows.map((row,index)=>`<tr data-import-row="${index}">${columns.map(([key,label])=>`<td><input class="import-preview-input" data-row="${index}" data-field="${key}" aria-label="${label} row ${index+1}" value="${esc(row[key]??"")}"></td>`).join("")}</tr>`).join("");
+    const issueHtml=errors.length?`<div class="import-preview-warning">${errors.length} row(s) could not be read. Check the spreadsheet headings and values. ${errors.slice(0,5).map(item=>`<div>Row ${esc(item.row)}: ${esc(item.error)}</div>`).join("")}</div>`:"";
+    const m=modal(kind==="products"?"Review Imported Products":"Review Received Stock",`
+      <div class="inventory-import-preview">
+        <p class="muted">Review and edit the Excel data before importing. File: <strong>${esc(fileName)}</strong></p>
+        ${issueHtml}
+        <div class="import-preview-table-wrap"><table class="data-table import-preview-table"><thead><tr>${columns.map(([,label])=>`<th>${label}</th>`).join("")}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
+        <div class="import-preview-actions"><span class="muted">${rows.length} row(s) ready to import</span><div><button type="button" class="btn" data-close>Cancel</button> <button type="button" class="btn primary" id="confirmInventoryImport">Import ${kind==="products"?"Products":"Stock"}</button></div></div>
+      </div>`);
+    m.querySelector(".modal")?.classList.add("inventory-import-modal");
+    m.querySelector("#confirmInventoryImport").onclick=async()=>{
+      const edited=rows.map((row,index)=>{
+        const copy={...row};
+        m.querySelectorAll(`[data-row="${index}"]`).forEach(input=>copy[input.dataset.field]=input.value.trim());
+        return copy;
+      });
+      const button=m.querySelector("#confirmInventoryImport");button.disabled=true;button.textContent="Importing...";
+      try{
+        const result=await API.inventory.commitImport(kind,edited);
+        const count=result.imported||0;
+        const rowErrors=result.errors||[];
+        toast(`${count} ${kind==="products"?"product":"stock"} row(s) imported${rowErrors.length?`; ${rowErrors.length} row(s) need attention`:""}.`,rowErrors.length?"error":"success");
+        if(rowErrors.length){window.alert(`Some rows could not be imported:\n\n${rowErrors.slice(0,15).map(item=>`Row ${item.row}: ${item.error}`).join("\n")}`);}
+        m.remove();await loadPage("inventory");
+      }catch(error){toast(error.message||"Excel import failed.","error");button.disabled=false;button.textContent=`Import ${kind==="products"?"Products":"Stock"}`;}
+    };
+  }
+
 
 // Update Inventory Summary Cards
 function updateInventorySummary() {
@@ -591,7 +614,7 @@ function productFormMarkup(product = {}) {
 function addProduct() {
   const m = modal("Add Product", productFormMarkup());
   m.querySelector(".modal")?.classList.add("inventory-product-modal");
-  m.querySelector("#importProductsFromModal")?.addEventListener("click",()=>{m.remove();chooseInventoryFile("products");});
+  m.querySelector("#importProductsFromModal")?.addEventListener("click",()=>chooseInventoryFile("products"));
   const form = m.querySelector("#productForm");
 
   form.onsubmit = async e => {
@@ -804,7 +827,7 @@ function editProduct(id) {
     const options=state.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("");
     const m=modal("Receive Stock",`<form id="receiveForm" class="form-grid"><div class="field full"><label>Product</label><select name="product">${options}</select></div>${field("Quantity","quantity","number","0",true)}${field("Vendor","vendor","text","Supplier name")}${field("Batch code","batch_code","text","Optional")}${field("Unit cost","unit_cost","number","0")}${field("Received date","received_date","date","")}${field("Expiry date","expiry_date","date","")}${field("Reference","reference","text","Purchase / GRN number")}<div class="field full receive-stock-actions">${inventoryCan("inventory.import.received")?'<button class="btn" type="button" id="importReceivedFromModal">Import Excel</button>':""}<button class="btn primary" type="submit">Receive Stock</button></div></form>`);
     m.querySelector(".modal")?.classList.add("inventory-product-modal");
-    m.querySelector("#importReceivedFromModal")?.addEventListener("click",()=>{m.remove();chooseInventoryFile("received");});
+    m.querySelector("#importReceivedFromModal")?.addEventListener("click",()=>chooseInventoryFile("received"));
     m.querySelector("#receiveForm").onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.product=Number(data.product);data.quantity=Number(data.quantity);try{await API.inventory.receive(data);m.remove();toast("Stock received.");loadPage("inventory")}catch(ex){toast(ex.message,"error")}};
   }
 
