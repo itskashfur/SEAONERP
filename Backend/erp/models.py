@@ -18,6 +18,9 @@ class Product(models.Model):
     size=models.CharField(max_length=80,blank=True)
     color=models.CharField(max_length=80,blank=True)
     liner_type=models.CharField(max_length=120, default="General")
+    # Preserve additional columns imported from Excel without forcing a schema
+    # change for every supplier's workbook format.
+    excel_data=models.JSONField(default=dict, blank=True)
     is_active=models.BooleanField(default=True)
     created_at=models.DateTimeField(auto_now_add=True)
 
