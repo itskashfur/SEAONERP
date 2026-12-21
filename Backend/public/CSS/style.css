@@ -3866,3 +3866,15 @@ body:has(#adminNav) .sidebar-bottom {
   .modal.inventory-import-modal { width:calc(100vw - 16px); padding:14px; }
   .import-preview-actions { align-items:stretch; flex-direction:column; }
 }
+
+/* Excel import duplicate review and simple two-sided modal footer. */
+.inventory-import-preview .import-preview-actions,
+.inventory-duplicate-review .import-preview-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.inventory-duplicate-review > p { color:var(--gray-600,#64748b); margin:0 0 14px; }
+.import-duplicate-list { max-height:min(55vh,520px); overflow:auto; border:1px solid var(--gray-200,#e2e8f0); border-radius:10px; }
+.import-duplicate-row { display:flex; align-items:center; gap:12px; padding:12px 14px; border-bottom:1px solid var(--gray-200,#e2e8f0); cursor:pointer; }
+.import-duplicate-row:last-child { border-bottom:0; }
+.import-duplicate-row input { width:18px; height:18px; flex:0 0 auto; }
+.import-duplicate-row span { display:flex; flex-direction:column; gap:3px; }
+.import-duplicate-row small { color:var(--gray-500,#64748b); }
+@media(max-width:700px){ .inventory-import-preview .import-preview-actions,.inventory-duplicate-review .import-preview-actions { align-items:stretch; flex-direction:row; flex-wrap:wrap; } }
