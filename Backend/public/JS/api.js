@@ -8,7 +8,8 @@ const API = {
   async upload(path, file, extra = {}) {
     const token = localStorage.getItem("seaon_access_token");
     const body = new FormData();
-    body.append("file", file);
+    if (Array.isArray(file)) file.forEach(item => body.append("files", item));
+    else if (file) body.append("file", file);
     Object.entries(extra).forEach(([key, value]) => body.append(key, value));
     const response = await fetch(`/api${path}`, {
       method: "POST",
@@ -143,7 +144,7 @@ const API = {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    previewImport: (kind, file) => API.upload("/inventory/import/preview/", file, { kind }),
+    previewImport: (kind, files) => API.upload("/inventory/import/preview/", files, { kind }),
     commitImport: (kind, rows) => API.request("/inventory/import/commit/", { method: "POST", body: JSON.stringify({ kind, rows }) }),
     consume: (data) => API.request("/inventory/fifo/consume/", { method: "POST", body: JSON.stringify(data) }),
   },
