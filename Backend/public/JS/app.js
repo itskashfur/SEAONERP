@@ -412,7 +412,11 @@ document.addEventListener("DOMContentLoaded", async()=>{
       const file=input.files?.[0]; if(!file){input.remove();return;}
       try{
         const result=await API.inventory.previewImport(kind,file);
-        if(!result.rows?.length){toast("No data rows were found in this Excel file.","error");return;}
+        if(!result.rows?.length){
+          const details=(result.errors||[]).slice(0,3).map(item=>`Row ${item.row}: ${item.error}`).join("; ");
+          toast(details||"No usable data rows were found. Check that the Excel file has a header row and product values.","error");
+          return;
+        }
         showInventoryImportPreview(kind,result.rows,result.errors||[],file.name);
       }catch(error){toast(error.message||"Could not read Excel file.","error");}
       finally{input.remove();}
