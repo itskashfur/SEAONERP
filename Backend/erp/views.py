@@ -552,23 +552,60 @@ def _normalise_excel_header(value):
 
 
 def _excel_records(upload):
-    """Read the first worksheet of an .xlsx/.xlsm file as header-keyed rows."""
+    """Read Excel tables even when sheets contain multiple titled sections."""
     name = str(getattr(upload, "name", "")).lower()
     if not name.endswith((".xlsx", ".xlsm")):
         raise ValueError("Please upload an Excel .xlsx or .xlsm file.")
+
     workbook = load_workbook(BytesIO(upload.read()), data_only=True, read_only=True)
-    sheet = workbook.active
-    values = sheet.iter_rows(values_only=True)
-    headers = next(values, None)
-    if not headers:
-        raise ValueError("The Excel file is empty.")
-    keys = [_normalise_excel_header(value) for value in headers]
     records = []
-    for row_number, values_row in enumerate(values, start=2):
-        if not any(value not in (None, "") for value in values_row):
-            continue
-        records.append((row_number, {key: value for key, value in zip(keys, values_row) if key}))
-    workbook.close()
+    known_headers = {
+        "item_name", "product_name", "product", "name", "sku", "item_code",
+        "product_code", "quantity", "qty", "available_stock", "current_stock",
+        "opening_stock", "minimum_stock", "min_stock", "units_of_measure",
+        "unit", "uom", "thickness_mm", "width_mm", "length_meters",
+        "received_quantity", "received_qty", "vendor", "supplier"
+    }
+    quantity_headers = {"quantity", "qty", "available_stock", "current_stock", "opening_stock", "received_quantity", "received_qty", "stock"}
+
+    try:
+        for sheet in workbook.worksheets:
+            preview = list(sheet.iter_rows(values_only=True))
+            if not preview:
+                continue
+            header_rows = []
+            for index, candidate in enumerate(preview):
+                keys = [_normalise_excel_header(value) for value in candidate]
+                score = len({key for key in keys if key in known_headers})
+                if score >= 2 and any(key in quantity_headers for key in keys):
+                    header_rows.append(index)
+
+            for section_index, header_index in enumerate(header_rows):
+                headers = preview[header_index]
+                keys = [_normalise_excel_header(value) for value in headers]
+                next_header = header_rows[section_index + 1] if section_index + 1 < len(header_rows) else len(preview)
+                title = ""
+                for title_row in reversed(preview[:header_index]):
+                    populated = [value for value in title_row if value not in (None, "")]
+                    if len(populated) == 1:
+                        title = str(populated[0]).strip()
+                        break
+                for offset in range(header_index + 1, next_header):
+                    values_row = preview[offset]
+                    if not any(value not in (None, "") for value in values_row):
+                        continue
+                    row = {key: value for key, value in zip(keys, values_row) if key and value not in (None, "")}
+                    if not row:
+                        continue
+                    row["_sheet_name"] = sheet.title
+                    if title:
+                        row["_report_title"] = title
+                    records.append((f"{sheet.title}!{offset + 1}", row))
+    finally:
+        workbook.close()
+
+    if not records:
+        raise ValueError("No table with recognizable column headings and quantity data was found. Add headings such as Product, Quantity and Unit, then try again.")
     return records
 
 
@@ -612,11 +649,11 @@ def preview_inventory_import(request):
         try:
             if kind == "products":
                 item = {
-                    "name": str(_excel_value(row, "item name", "product name", "product", "name")).strip(),
+                    "name": str(_excel_value(row, "item name", "product name", "product", "name", default=_excel_value(row, "report title", "sheet name"))).strip(),
                     "sku": str(_excel_value(row, "sku", "item code", "product code")).strip(),
                     "product_type": str(_excel_value(row, "type", "product type", "category", default="raw-material")).strip(),
-                    "quantity": str(_excel_value(row, "quantity", "qty", "opening stock", "available stock", default=0)),
-                    "unit": str(_excel_value(row, "unit", "uom", default="pcs")).strip() or "pcs",
+                    "quantity": str(_excel_value(row, "quantity", "qty", "opening stock", "available stock", "current stock", "stock", default=0)),
+                    "unit": str(_excel_value(row, "unit", "uom", "units of measure", "unit of measure", default="pcs")).strip() or "pcs",
                     "minimum_stock": str(_excel_value(row, "minimum stock", "min stock", "reorder level", default=0)),
                     "liner_type": str(_excel_value(row, "liner type", "liner", default="General")).strip() or "General",
                     "thickness": str(_excel_value(row, "thickness", "thickness mm", default="")),
@@ -624,7 +661,18 @@ def preview_inventory_import(request):
                     "color": str(_excel_value(row, "color", "colour", default="")).strip(),
                     "location": str(_excel_value(row, "location", "warehouse", default="")).strip(),
                 }
-                if not item["name"]: raise ValueError("Item Name is required.")
+                if not item["name"]:
+                    item["name"] = str(_excel_value(row, "report title", "sheet name", default="")).strip()
+                if not item["size"]:
+                    width = _excel_value(row, "width", "width mm", default="")
+                    length = _excel_value(row, "length", "length meters", "length m", default="")
+                    if width not in (None, "") and length not in (None, ""):
+                        item["size"] = f"{width} mm x {length} mtr"
+                    elif width not in (None, ""):
+                        item["size"] = f"{width} mm"
+                    elif length not in (None, ""):
+                        item["size"] = f"{length} mtr"
+                if not item["name"]: raise ValueError("Item Name is required. Add a product name column or a title above the table.")
                 if not item["product_type"]: raise ValueError("Product Type is required.")
                 _excel_decimal(item["quantity"], "Quantity")
                 _excel_decimal(item["minimum_stock"], "Minimum Stock")
