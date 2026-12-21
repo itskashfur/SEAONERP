@@ -5,10 +5,11 @@
  * parsing and error handling stay in one place.
  */
 const API = {
-  async upload(path, file) {
+  async upload(path, file, extra = {}) {
     const token = localStorage.getItem("seaon_access_token");
     const body = new FormData();
     body.append("file", file);
+    Object.entries(extra).forEach(([key, value]) => body.append(key, value));
     const response = await fetch(`/api${path}`, {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -142,8 +143,8 @@ const API = {
         method: "POST",
         body: JSON.stringify(data),
       }),
-    importProducts: (file) => API.upload("/inventory/import/products/", file),
-    importReceived: (file) => API.upload("/inventory/import/received/", file),
+    previewImport: (kind, file) => API.upload("/inventory/import/preview/", file, { kind }),
+    commitImport: (kind, rows) => API.request("/inventory/import/commit/", { method: "POST", body: JSON.stringify({ kind, rows }) }),
     consume: (data) => API.request("/inventory/fifo/consume/", { method: "POST", body: JSON.stringify(data) }),
   },
 
