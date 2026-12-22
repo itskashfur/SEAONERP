@@ -42,6 +42,7 @@ class Order(models.Model):
     order_number=models.CharField(max_length=50,unique=True)
     order_group_code=models.CharField(max_length=4,db_index=True,blank=True,default="",help_text="Shared four-character reference for all product lines created in one submission.")
     order_type=models.CharField(max_length=20,default="semi-finished")
+    order_channel=models.CharField(max_length=20,default="post",choices=[("post","Post Order"),("email","Email Order")])
     customer_name=models.CharField(max_length=160)
     customer_email=models.EmailField(blank=True)
     vendor_email=models.EmailField(blank=True)  # Legacy primary recipient; retained for older records.
@@ -55,6 +56,8 @@ class Order(models.Model):
     received_status=models.CharField(max_length=20,default="pending",db_index=True)
     inventory_linked=models.BooleanField(default=True, help_text="Whether accepting this order is allowed to affect inventory.")
     rejection_reason=models.TextField(blank=True)
+    is_cancelled=models.BooleanField(default=False, db_index=True)
+    repost_of=models.ForeignKey("self",null=True,blank=True,on_delete=models.SET_NULL,related_name="reposts")
     dispatched_quantity=models.DecimalField(max_digits=14,decimal_places=4,default=0)
     notes=models.TextField(blank=True)
     created_at=models.DateTimeField(auto_now_add=True)
