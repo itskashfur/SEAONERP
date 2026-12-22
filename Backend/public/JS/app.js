@@ -183,7 +183,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   function money(v){return `₹${num(v)}`;}
   function badge(status){
     const s=String(status||"").toLowerCase();
-    const type=["completed","closed","delivered"].includes(s)?"success":["cancelled","dead"].includes(s)?"danger":["pending","requested","inspection","in-progress","repair","replacement"].includes(s)?"warning":"neutral";
+    const type=["completed","closed","delivered"].includes(s)?"success":["cancelled","dead","rejected"].includes(s)?"danger":["pending","requested","inspection","in-progress","repair","replacement"].includes(s)?"warning":"neutral";
     return `<span class="badge ${type}">${esc(String(status||"").replaceAll("-"," "))}</span>`;
   }
   function empty(message="No records found."){return `<div class="empty">${esc(message)}</div>`;}
