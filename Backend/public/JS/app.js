@@ -112,7 +112,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       return;
     }
     if (btn.dataset.page === "orders") {
-      if (!canCreateAnyOrder()) btn.classList.add("hidden");
+      if (!canCreateAnyOrder() && !can("orders.rejected.view") && !can("orders.all.view") && !receivedCanRejected()) btn.classList.add("hidden");
       return;
     }
     if (btn.dataset.page === "order-list") {
@@ -253,8 +253,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
       notifications:"notifications.view"
     };
     const required = pagePermission[page];
-    if (page === "orders" && !canCreateAnyOrder()) {
-      toast("You do not have permission to create orders.", "error"); return;
+    if (page === "orders" && !canCreateAnyOrder() && !can("orders.rejected.view") && !can("orders.all.view") && !receivedCanRejected()) {
+      toast("You do not have permission to access order sections.", "error"); return;
     }
     if (page === "order-list" && !canViewLiveOrders()) {
       toast("You do not have permission to view Live Orders.", "error"); return;
@@ -297,7 +297,12 @@ document.addEventListener("DOMContentLoaded", async()=>{
     try{
       if(page==="dashboard")return renderDashboard(await API.dashboard());
       if(page==="inventory"){[state.inventory,state.products]=await Promise.all([API.inventory.list(),API.products.list()]);return renderInventory();}
-      if(page==="orders"){state.products=await API.products.list();return renderOrders();}
+      if(page==="orders"){
+        const canLoadProducts=canCreateAnyOrder()||can("orders.rejected.repost");
+        const requests=[API.orders.list(),canLoadProducts?API.products.list():Promise.resolve([])];
+        [state.orders,state.products]=await Promise.all(requests);
+        return renderOrders();
+      }
       if(page==="order-list"){state.orders=await API.orders.list();return renderOrderList();}
       if(page==="delivery-challan"){
         const challanRequest=API.deliveryChallans.list();
@@ -897,13 +902,88 @@ function editProduct(id) {
     m.querySelector("#receiveForm").onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.product=Number(data.product);data.quantity=Number(data.quantity);try{await API.inventory.receive(data);m.remove();toast("Stock received.");loadPage("inventory")}catch(ex){toast(ex.message,"error")}};
   }
 
-  function renderOrders() {
+  function renderOrders(activeTab = "new") {
+    const canNew = canAny("orders.new.view", "orders.create", "orders.create.post", "orders.create.email", "orders.write");
+    const canRejected = can("orders.rejected.view") || receivedCanRejected();
+    const canAll = can("orders.all.view");
+    const tabs = [
+      ...(canNew ? [{key:"new",label:"New Orders"}] : []),
+      ...(canRejected ? [{key:"rejected",label:"Rejected Orders"}] : []),
+      ...(canAll ? [{key:"all",label:"All Orders"}] : [])
+    ];
+    if (!tabs.length) {
+      pageEl.innerHTML = `<section class="card">${empty("You do not have permission to view order sections.")}</section>`;
+      return;
+    }
+    if (!tabs.some(tab => tab.key === activeTab)) activeTab = tabs[0].key;
     pageEl.innerHTML = `
       <section class="card order-create-section">
-        <div class="section-head"><h2>Create Order</h2></div>
-        <div id="orderFormHost"></div>
+        <div class="order-section-tabs" role="tablist" aria-label="Order sections">
+          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${state.orders.filter(o=>o.received_status==="rejected"||o.status==="rejected").length}</span>`:""}</button>`).join("")}
+        </div>
+        <div id="createOrdersTabContent"></div>
       </section>`;
-    renderOrderForm();
+    pageEl.querySelectorAll("[data-create-orders-tab]").forEach(button=>button.onclick=()=>renderOrders(button.dataset.createOrdersTab));
+    const content = $("#createOrdersTabContent");
+    if (activeTab === "new") {
+      if (!canCreateAnyOrder()) {
+        content.innerHTML = `<div class="section-head"><h2>New Orders</h2></div>${empty("You have access to this section, but no Post Order or Email Order creation permission.")}`;
+      } else {
+        content.innerHTML = `<div class="section-head"><h2>New Orders</h2></div><div id="orderFormHost"></div>`;
+        renderOrderForm();
+      }
+      return;
+    }
+    if (activeTab === "rejected") {
+      const rows = state.orders.filter(o => (o.received_status === "rejected" || o.status === "rejected") && !o.is_cancelled)
+        .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+      content.innerHTML = `<div class="section-head"><div><h2>Rejected Orders</h2><p class="muted">Rejected orders with the factory's reason. Edit and re-post or cancel permanently.</p></div></div>
+        <div class="rejected-order-list">${rows.length ? rows.map(o=>`<article class="rejected-order-card">
+          <div class="rejected-order-top"><div><strong>${esc(o.product_name||"Product")}</strong><div class="product-tags">${productDisplay(o,{compact:true,hideName:true,quantityWithUnit:false,hideThickness:true})}</div>
+          <small class="muted">${esc(o.order_group_code||o.order_number)} · ${esc(o.customer_name||"—")} · ${date(o.created_at)} · ${esc(o.quantity)} ${esc(o.unit||"")}</small></div><span class="badge">${esc(String(o.priority||"normal").toUpperCase())}</span></div>
+          <div class="alert danger rejected-reason"><strong>Rejected by Factory</strong><br>${esc(o.rejection_reason||"No reason was provided.")}</div>
+          <div class="rejected-order-actions">${can("orders.rejected.repost")?`<button class="btn primary" type="button" data-repost-order="${o.id}">✎ Edit and Re-post</button>`:""}${can("orders.rejected.cancel")?`<button class="btn" type="button" data-cancel-rejected="${o.id}">Cancel</button>`:""}</div>
+        </article>`).join("") : empty("No rejected orders." )}</div>`;
+      content.querySelectorAll("[data-repost-order]").forEach(button=>button.onclick=()=>openRejectedRepost(state.orders.find(o=>String(o.id)===button.dataset.repostOrder)));
+      content.querySelectorAll("[data-cancel-rejected]").forEach(button=>button.onclick=async()=>{
+        const order=state.orders.find(o=>String(o.id)===button.dataset.cancelRejected);
+        if(!order||!confirm(`Permanently cancel rejected order ${order.order_group_code||order.order_number}?`))return;
+        button.disabled=true;
+        try{await API.orders.cancelRejected(order.id);toast("Rejected order cancelled permanently.");await loadPage("orders");renderOrders("rejected");}
+        catch(error){toast(error.message||"Could not cancel order.","error");button.disabled=false;}
+      });
+      return;
+    }
+    const fields = {
+      order:can("orders.all.field.order"), date:can("orders.all.field.date"), product:can("orders.all.field.product"),
+      customer:can("orders.all.field.customer"), quantity:can("orders.all.field.quantity"), status:can("orders.all.field.status")
+    };
+    const columns = Object.entries(fields).filter(([,enabled])=>enabled);
+    const orders = [...state.orders].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    content.innerHTML = `<div class="section-head"><div><h2>All Orders</h2><p class="muted">Every order, including reposted and cancelled rejected orders.</p></div><input id="allOrdersSearch" class="compact-search" placeholder="Search orders"></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr>${columns.map(([key])=>`<th>${({order:"ORDER",date:"DATE",product:"PRODUCT",customer:"CUSTOMER",quantity:"QTY",status:"STATUS"})[key]}</th>`).join("")||"<th>Orders</th>"}</tr></thead><tbody id="allOrdersRows"></tbody></table></div>`;
+    const draw=()=>{
+      const query=(content.querySelector("#allOrdersSearch")?.value||"").trim().toLowerCase();
+      const filtered=orders.filter(o=>!query||`${o.order_group_code||o.order_number} ${o.product_name||""} ${o.customer_name||""}`.toLowerCase().includes(query));
+      content.querySelector("#allOrdersRows").innerHTML=filtered.length?filtered.map(o=>`<tr>${columns.map(([key])=>{
+        if(key==="order")return `<td>${esc(o.order_group_code||o.order_number)}${o.repost_of?` <span class="badge">Re-post</span>`:""}</td>`;
+        if(key==="date")return `<td>${date(o.created_at)}</td>`;
+        if(key==="product")return `<td><strong>${esc(o.product_name||"—")}</strong><div class="product-tags">${productDisplay(o,{compact:true,hideName:true,quantityWithUnit:false,hideThickness:true})}</div></td>`;
+        if(key==="customer")return `<td>${esc(o.customer_name||"—")}</td>`;
+        if(key==="quantity")return `<td>${esc(o.quantity)} ${esc(o.unit||"")}</td>`;
+        const currentStatus=String(o.status||"—").replaceAll("-"," ").replace(/\b\w/g,c=>c.toUpperCase());
+        const status=o.is_cancelled?"Rejected":o.repost_of?`Re-posted · ${currentStatus}`:currentStatus;
+        return `<td>${badge(status)}</td>`;
+      }).join("")}</tr>`).join(""):`<tr><td colspan="${Math.max(columns.length,1)}">${empty()}</td></tr>`;
+    };
+    content.querySelector("#allOrdersSearch").oninput=draw;draw();
+  }
+
+  function openRejectedRepost(order) {
+    if (!order) return;
+    const wrap = modal("Edit and Re-post Order", `<p class="muted">Update the rejected order details, then submit it as a new order for review.</p><div id="repostOrderHost"></div>`);
+    const host = wrap.querySelector("#repostOrderHost");
+    renderOrderForm(host, order, () => { wrap.remove(); toast("Order re-posted successfully."); loadPage("orders").then(()=>renderOrders("all")); });
   }
 
 
@@ -1036,8 +1116,8 @@ function editProduct(id) {
     draw();
   }
 
-  function renderOrderForm() {
-    const host = $("#orderFormHost");
+  function renderOrderForm(hostOverride = null, initialOrder = null, onCreated = null) {
+    const host = hostOverride || $("#orderFormHost");
     const products = (state.products || [])
       .filter(p => p.is_active !== false)
       .sort((a, b) => a.name.localeCompare(b.name) || String(a.sku || "").localeCompare(String(b.sku || "")));
@@ -1048,9 +1128,11 @@ function editProduct(id) {
       return map;
     }, new Map()).values()];
 
-    let activeMode = canCreatePostOrder() ? "local" : "outer";
+    let activeMode = initialOrder ? (initialOrder.order_channel === "email" ? "outer" : "local") : (canCreatePostOrder() ? "local" : "outer");
     let nextLineId = 2;
-    const lines = [{ id: 1, groupKey: "", productId: "", quantity: "1", priority: "normal", variantSelections: {} }];
+    const initialProduct = initialOrder ? products.find(product => String(product.id) === String(initialOrder.product)) : null;
+    const initialGroup = initialProduct ? groups.find(group => group.variants.some(product => String(product.id) === String(initialProduct.id))) : null;
+    const lines = [{ id: 1, groupKey: initialGroup?.key || "", productId: initialProduct ? String(initialProduct.id) : "", quantity: String(initialOrder?.quantity ?? "1"), priority: initialOrder?.priority || "normal", variantSelections: initialProduct ? {color:initialProduct.color||"",liner_type:initialProduct.liner_type||"",size:initialProduct.size||"",unit:initialProduct.unit||""} : {} }];
     let lastCreated = "";
 
     const escValue = value => esc(value == null || value === "" ? "—" : String(value));
@@ -1064,17 +1146,17 @@ function editProduct(id) {
       { key: "color", label: "Color" },
       { key: "liner_type", label: "Liner Type" },
       { key: "size", label: "Size" },
-      { key: "unit", label: "Unit" },
-      { key: "thickness", label: "Thickness" }
+      { key: "unit", label: "Unit" }
     ];
     const fieldValue = (product, key) => String(product?.[key] ?? "").trim();
-    function syncVariantProduct(line) {
+    function syncVariantProduct(line, changedKey = "") {
       const group = groupFor(line.groupKey);
       if (!group) { line.productId = ""; return; }
-      const match = group.variants.find(item => variantFields.every(field =>
-        fieldValue(item, field.key) === String(line.variantSelections?.[field.key] ?? "")
-      ));
-      line.productId = match ? String(match.id) : "";
+      const candidates = group.variants.filter(item => !changedKey || fieldValue(item, changedKey) === String(line.variantSelections?.[changedKey] ?? ""));
+      const ranked = candidates.map(item => ({item, score:variantFields.reduce((score, field)=>score+(field.key!==changedKey && fieldValue(item,field.key)===String(line.variantSelections?.[field.key]??"")?1:0),0)})).sort((a,b)=>b.score-a.score);
+      const match = ranked[0]?.item || group.variants[0];
+      line.productId = String(match.id);
+      line.variantSelections = Object.fromEntries(variantFields.map(field=>[field.key,fieldValue(match,field.key)]));
     }
 
     function renderLineItems() {
@@ -1126,7 +1208,7 @@ function editProduct(id) {
                   <option value="low" ${line.priority === "low" ? "selected" : ""}>Low</option>
                 </select>
               </div>
-              <div class="field full order-line-product-preview">${product ? productDisplay(product) : `<small class="muted">Choose a matching combination of product details to continue.</small>`}</div>
+              <div class="field full order-line-product-preview">${product ? productDisplay(product,{hideThickness:true}) : `<small class="muted">Choose a matching combination of product details to continue.</small>`}</div>
             ` : ""}
           </div>
         </section>`;
@@ -1239,7 +1321,7 @@ function editProduct(id) {
           if (!line) return;
           line.variantSelections = line.variantSelections || {};
           line.variantSelections[select.dataset.attributeKey] = select.value;
-          syncVariantProduct(line);
+          syncVariantProduct(line, select.dataset.attributeKey);
           renderLineItems();
           updateSubmitState();
         };
@@ -1300,16 +1382,16 @@ function editProduct(id) {
         ${lastCreated ? `<div class="alert success">${esc(lastCreated)}</div>` : ""}
         <form id="orderForm">
           <div class="form-grid">
-            <div class="field"><label>Customer Name</label><input name="customer_name" required placeholder="Customer name"></div>
-            ${emailMode ? `<div class="field"><label>Customer Email</label><input type="email" name="customer_email" placeholder="customer@example.com"></div>
-              <div class="field full"><label>CC Emails</label><textarea name="vendor_emails" rows="3" placeholder="accounts@example.com, manager@example.com"></textarea><small class="muted">Separate multiple addresses with commas, semicolons or new lines.</small></div>
-              <div class="field"><label>Vendor WhatsApp</label><input name="vendor_whatsapp" type="tel" placeholder="+919876543210"></div>` : ""}
+            <div class="field"><label>Customer Name</label><input name="customer_name" required placeholder="Customer name" value="${esc(initialOrder?.customer_name||"")}"></div>
+            ${emailMode ? `<div class="field"><label>Customer Email</label><input type="email" name="customer_email" placeholder="customer@example.com" value="${esc(initialOrder?.customer_email||"")}"></div>
+              <div class="field full"><label>CC Emails</label><textarea name="vendor_emails" rows="3" placeholder="accounts@example.com, manager@example.com">${esc((initialOrder?.vendor_emails||[]).join(", "))}</textarea><small class="muted">Separate multiple addresses with commas, semicolons or new lines.</small></div>
+              <div class="field"><label>Vendor WhatsApp</label><input name="vendor_whatsapp" type="tel" placeholder="+919876543210" value="${esc(initialOrder?.vendor_whatsapp||"")}"></div>` : ""}
           </div>
           <div id="orderLineItems"></div>
-          <div class="field" style="margin-top:14px"><label>Notes</label><textarea name="notes" rows="3" placeholder="Add order notes"></textarea></div>
+          <div class="field" style="margin-top:14px"><label>Notes</label><textarea name="notes" rows="3" placeholder="Add order notes">${esc(initialOrder?.notes||"")}</textarea></div>
           <div class="order-form-actions">
             <button type="button" class="btn" id="addOrderProductButton" hidden><span aria-hidden="true">＋</span> Add Product</button>
-            <button class="btn primary" type="submit" id="createOrderButton" disabled>Create Order</button>
+            <button class="btn primary" type="submit" id="createOrderButton" disabled>${initialOrder ? "Re-post Order" : "Create Order"}</button>
           </div>
         </form>`;
 
@@ -1366,6 +1448,7 @@ function editProduct(id) {
             const orderType = line.product.product_type === "finished" ? "finished" : "semi-finished";
             const createdResponse = await API.orders.create({
               ...shared,
+              ...(initialOrder ? { repost_of: initialOrder.id } : {}),
               product: Number(line.product.id),
               quantity: line.quantity,
               order_type: orderType,
@@ -1382,7 +1465,8 @@ function editProduct(id) {
           lines.splice(0, lines.length, { id: nextLineId++, groupKey: "", productId: "", quantity: "1", priority: "normal", variantSelections: {} });
           render();
           toast("Order(s) created successfully.");
-          if (emailMode) await loadPage("orders");
+          if (onCreated) { onCreated(); }
+          else if (emailMode) await loadPage("orders");
         } catch (error) {
           toast(error.message || "Could not create order.", "error");
           submit.disabled = false;
@@ -2151,7 +2235,7 @@ function productDisplay(item, options = {}) {
         item?.color || item?.colour,
         item?.liner_type || item?.liner || item?.type,
         item?.size,
-        item?.thickness
+        options.hideThickness ? null : item?.thickness
     ].filter(value => value !== null && value !== undefined && String(value).trim() !== "");
     const quantity = item?.quantity;
     const unit = String(item?.unit || "").trim();
