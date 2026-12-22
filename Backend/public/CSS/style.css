@@ -3884,18 +3884,19 @@ body:has(#adminNav) .sidebar-bottom {
    Static styling only: no transitions or animations.
    ========================================================== */
 .order-create-section > .order-section-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
-  align-items: stretch;
   border: 0;
-  margin: 0 0 22px;
+  margin: 0 0 24px;
   padding: 0;
   overflow: visible;
 }
 .order-create-section .order-section-tabs .tab {
   min-height: 48px;
-  padding: 12px 18px;
+  min-width: 145px;
+  padding: 12px 22px;
   border: 1px solid var(--border, #d7deea);
   border-radius: 10px;
   border-bottom: 1px solid var(--border, #d7deea);
@@ -4012,12 +4013,13 @@ body:has(#adminNav) .sidebar-bottom {
 
 @media (max-width: 700px) {
   .order-create-section > .order-section-tabs {
-    grid-template-columns: 1fr;
     gap: 8px;
     margin-bottom: 18px;
   }
   .order-create-section .order-section-tabs .tab {
-    width: 100%;
+    flex: 1 1 120px;
+    min-width: 0;
+    width: auto;
   }
   #orderLineItems .order-line-card,
   .rejected-order-card {
