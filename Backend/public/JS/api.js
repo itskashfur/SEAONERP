@@ -159,6 +159,7 @@ const API = {
         method: "POST",
         body: JSON.stringify({ reason }),
       }),
+    cancelRejected: (id) => API.request(`/orders/${id}/cancel-rejected/`, { method: "POST" }),
     hold: (id) => API.request(`/orders/${id}/hold/`, { method: "POST" }),
     release: (id) => API.request(`/orders/${id}/release/`, { method: "POST" }),
     availability: (product, quantity, orderType) => API.request(`/orders/availability/?product=${encodeURIComponent(product)}&quantity=${encodeURIComponent(quantity)}&order_type=${encodeURIComponent(orderType)}`),
