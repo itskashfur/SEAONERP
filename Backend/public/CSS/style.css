@@ -3878,3 +3878,167 @@ body:has(#adminNav) .sidebar-bottom {
 .import-duplicate-row span { display:flex; flex-direction:column; gap:3px; }
 .import-duplicate-row small { color:var(--gray-500,#64748b); }
 @media(max-width:700px){ .inventory-import-preview .import-preview-actions,.inventory-duplicate-review .import-preview-actions { align-items:stretch; flex-direction:row; flex-wrap:wrap; } }
+
+/* ==========================================================
+   SEAON Orders UI polish – section tabs, product cards, actions
+   Static styling only: no transitions or animations.
+   ========================================================== */
+.order-create-section > .order-section-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+  border: 0;
+  margin: 0 0 22px;
+  padding: 0;
+  overflow: visible;
+}
+.order-create-section .order-section-tabs .tab {
+  min-height: 48px;
+  padding: 12px 18px;
+  border: 1px solid var(--border, #d7deea);
+  border-radius: 10px;
+  border-bottom: 1px solid var(--border, #d7deea);
+  background: #fff;
+  color: var(--text, #172033);
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.order-create-section .order-section-tabs .tab.active {
+  color: #fff;
+  background: var(--primary, #2563eb);
+  border-color: var(--primary, #2563eb);
+}
+.order-create-section .order-section-tabs .tab .badge {
+  margin-left: 5px;
+  vertical-align: middle;
+}
+.order-create-section .order-section-tabs .tab.active .badge.danger {
+  color: #991b1b;
+  background: #fff;
+}
+.order-create-section .order-section-tabs .tab:hover:not(.active) {
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+}
+
+/* Each ordered product is a separate, clearly bounded panel. */
+#orderLineItems {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+#orderLineItems .order-line-card {
+  margin-top: 0 !important;
+  padding: 18px !important;
+  border: 1px solid #dbe2ea;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 7px rgba(15, 23, 42, .045);
+  transition: none !important;
+  animation: none !important;
+}
+#orderLineItems .order-line-heading {
+  margin: 0 0 15px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid #edf0f4;
+}
+#orderLineItems .order-line-heading > strong {
+  font-size: 16px;
+  font-weight: 750;
+}
+#orderLineItems .order-line-product-preview {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+
+/* Keep Add Product at the far left and submit action at the far right. */
+.order-form-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.order-form-actions #addOrderProductButton {
+  order: 0;
+  margin-right: auto;
+}
+.order-form-actions #createOrderButton {
+  order: 1;
+  margin-left: auto;
+}
+
+/* Rejected orders use the same individual product-panel treatment. */
+.rejected-order-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.rejected-order-card {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid #dbe2ea;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 7px rgba(15, 23, 42, .045);
+  transition: none !important;
+  animation: none !important;
+}
+.rejected-order-card .rejected-order-top {
+  align-items: flex-start;
+}
+.rejected-order-card .rejected-reason {
+  margin: 14px 0;
+  padding: 13px 15px;
+  border: 1px solid #f2c6cc;
+  border-left: 4px solid #dc3545;
+  border-radius: 10px;
+  background: #fff1f2;
+  color: #9f2533;
+  overflow-wrap: anywhere;
+}
+.rejected-order-card .rejected-order-actions {
+  gap: 9px;
+  margin-top: 2px;
+}
+
+@media (max-width: 700px) {
+  .order-create-section > .order-section-tabs {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .order-create-section .order-section-tabs .tab {
+    width: 100%;
+  }
+  #orderLineItems .order-line-card,
+  .rejected-order-card {
+    padding: 14px !important;
+  }
+  .order-form-actions {
+    justify-content: space-between;
+  }
+  .order-form-actions #addOrderProductButton,
+  .order-form-actions #createOrderButton {
+    min-width: 0;
+  }
+}
+@media (max-width: 420px) {
+  .order-form-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .order-form-actions #addOrderProductButton,
+  .order-form-actions #createOrderButton {
+    width: 100%;
+    margin: 0;
+  }
+}
