@@ -216,13 +216,18 @@ class OrderViewSet(viewsets.ModelViewSet):
             self.required_permission = "orders.list"
         elif self.action in ("accept", "reject", "hold", "release"):
             self.required_permission = "received_orders.manage"
+        elif self.action == "cancel_rejected":
+            self.required_permission = "orders.rejected.cancel"
         elif self.action == "transition":
             self.required_permission = "orders.transition"
         elif self.action in ("retrieve", "availability"):
             self.required_permission = "orders.read"
         elif self.action == "create":
-            channel = str(self.request.data.get("order_channel") or "post").strip().lower()
-            self.required_permission = "orders.create.email" if channel == "email" else "orders.create.post"
+            if self.request.data.get("repost_of"):
+                self.required_permission = "orders.rejected.repost"
+            else:
+                channel = str(self.request.data.get("order_channel") or "post").strip().lower()
+                self.required_permission = "orders.create.email" if channel == "email" else "orders.create.post"
         else:
             self.required_permission = "orders.manage"
         return [RolePermission()]
@@ -255,6 +260,10 @@ class OrderViewSet(viewsets.ModelViewSet):
                 if "received_orders.view_rejected" in codes:
                     visibility |= Q(received_status="rejected") | Q(status="rejected")
 
+            if "orders.rejected.view" in codes:
+                visibility |= Q(received_status="rejected") | Q(status="rejected")
+            if "orders.all.view" in codes:
+                visibility |= Q()
             live_scope = bool(codes & {"orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"})
             if live_scope:
                 live = ~Q(status="pending-acceptance") & ~Q(status="rejected")
@@ -306,8 +315,14 @@ class OrderViewSet(viewsets.ModelViewSet):
                     break
             if not group_code:
                 raise ValidationError({"detail": "Could not generate an order reference. Please try again."})
+        repost_id = data.get("repost_of")
+        repost_source = Order.objects.filter(pk=repost_id).first() if repost_id else None
+        if repost_id and not repost_source:
+            raise ValidationError({"repost_of": "The rejected order could not be found."})
         order=serializer.save(order_number=f"ORD-{secrets.token_hex(5).upper()}",
-                              order_group_code=group_code, order_type=order_type,status="pending-acceptance")
+                              order_group_code=group_code, order_type=order_type,
+                              order_channel=str(data.get("order_channel") or "post"),
+                              repost_of=repost_source, status="pending-acceptance", received_status="pending")
         self._created_order=order
         vendor_emails=list(order.vendor_emails or [])
         if not vendor_emails and order.vendor_email: vendor_emails=[order.vendor_email]
@@ -401,6 +416,20 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.received_status = "pending" if order.status == "pending-acceptance" else "accepted"
         order.save(update_fields=["received_status"])
         record_audit(request, "order.hold_released", "Received Orders", f"Released {order.order_group_code or order.order_number} from hold")
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True,methods=["post"], url_path="cancel-rejected")
+    @transaction.atomic
+    def cancel_rejected(self, request, pk=None):
+        order = self.get_object()
+        if order.status != "rejected" and order.received_status != "rejected":
+            return Response({"detail": "Only rejected orders can be cancelled here."}, status=400)
+        if order.is_cancelled:
+            return Response({"detail": "This rejected order is already cancelled."}, status=400)
+        order.is_cancelled = True
+        order.save(update_fields=["is_cancelled"])
+        Notification.objects.create(title="Rejected order cancelled", message=f"{order.order_group_code or order.order_number} was cancelled permanently.", kind="warning")
+        record_audit(request, "order.rejected_cancelled", "Create Orders", f"Cancelled rejected order {order.order_group_code or order.order_number}")
         return Response(self.get_serializer(order).data)
 
     @action(detail=True,methods=["patch"])
