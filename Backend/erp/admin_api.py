@@ -25,6 +25,17 @@ BUILTIN_PERMISSION_CATALOGUE = [
     ("orders.view", "View Orders", "Live Orders"),
     ("orders.high_priority.manage", "High Priority", "Live Orders"),
     ("orders.manage", "Manage Orders", "Live Orders"),
+    ("orders.new.view", "View New Orders", "New Orders"),
+    ("orders.rejected.view", "View Rejected Orders", "Rejected Orders"),
+    ("orders.rejected.repost", "Edit and Re-post Orders", "Rejected Orders"),
+    ("orders.rejected.cancel", "Cancel Rejected Orders", "Rejected Orders"),
+    ("orders.all.view", "View All Orders", "All Orders"),
+    ("orders.all.field.order", "View Order Number", "All Orders"),
+    ("orders.all.field.date", "View Date", "All Orders"),
+    ("orders.all.field.product", "View Product Details", "All Orders"),
+    ("orders.all.field.customer", "View Customer Name", "All Orders"),
+    ("orders.all.field.quantity", "View Quantity", "All Orders"),
+    ("orders.all.field.status", "View Status", "All Orders"),
     # Received Orders has four mutually scoped access levels.
     ("received_orders.manage", "Manage", "Received Orders"),
     ("received_orders.view_received", "View Received Order", "Received Orders"),
@@ -304,7 +315,7 @@ def permissions(request):
     catalogue.pop("received_orders.access", None)
     # Retire the old mixed Orders permissions from the UI. The new role model
     # exposes only the requested Create Orders and Live Orders controls.
-    for legacy_code in ("orders.approve", "orders.dispatch", "orders.status.update", "orders.customer_details"):
+    for legacy_code in ("orders.approve", "orders.dispatch", "orders.status.update", "orders.customer_details", "orders.create", "orders.write"):
         catalogue.pop(legacy_code, None)
 
     canonical_labels = {code: label for code, label, _module in BUILTIN_PERMISSION_CATALOGUE}
@@ -320,9 +331,15 @@ def permissions(request):
             if code in canonical_labels:
                 item["label"] = canonical_labels[code]
         elif code.startswith("orders.create"):
-            item["module"] = "Create Orders"
+            item["module"] = "New Orders"
             if code in canonical_labels:
                 item["label"] = canonical_labels[code]
+        elif code.startswith("orders.new."):
+            item["module"] = "New Orders"
+        elif code.startswith("orders.rejected."):
+            item["module"] = "Rejected Orders"
+        elif code.startswith("orders.all."):
+            item["module"] = "All Orders"
         elif namespace == "orders":
             item["module"] = "Live Orders"
             if code in canonical_labels:
