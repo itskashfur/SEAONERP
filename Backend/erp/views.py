@@ -23,6 +23,31 @@ from io import BytesIO
 from openpyxl import load_workbook
 from django.utils.dateparse import parse_date
 
+def next_order_group_code():
+    """Return the next sequential public order ID: A001 ... Z999.
+
+    A shared group code is generated once per order submission and reused for
+    each product line in that submission. Older non-sequential references are
+    ignored so existing records remain untouched.
+    """
+    valid_codes = []
+    # Lock existing order rows while calculating the next value. This also
+    # protects the sequence on databases that support SELECT FOR UPDATE.
+    for code in Order.objects.select_for_update().values_list("order_group_code", flat=True):
+        match = re.fullmatch(r"([A-Z])(\d{3})", str(code or "").strip().upper())
+        if match:
+            letter, number = match.groups()
+            valid_codes.append((ord(letter) - ord("A")) * 999 + int(number))
+
+    next_value = max(valid_codes, default=0) + 1
+    if next_value > 26 * 999:
+        raise ValidationError({"detail": "The order ID sequence has reached Z999."})
+
+    letter = chr(ord("A") + (next_value - 1) // 999)
+    number = (next_value - 1) % 999 + 1
+    return f"{letter}{number:03d}"
+
+
 def record_audit(request, action, module, description):
     AuditLog.objects.create(user=request.user, action=action, module=module, description=description)
 
@@ -307,14 +332,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             if existing and existing.customer_name != serializer.validated_data.get("customer_name"):
                 raise ValidationError({"order_group_code": "This order reference belongs to another customer."})
         else:
-            alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-            for _ in range(100):
-                candidate = "".join(secrets.choice(alphabet) for _ in range(4))
-                if not Order.objects.filter(order_group_code=candidate).exists():
-                    group_code = candidate
-                    break
-            if not group_code:
-                raise ValidationError({"detail": "Could not generate an order reference. Please try again."})
+            group_code = next_order_group_code()
         repost_id = data.get("repost_of")
         repost_source = Order.objects.filter(pk=repost_id).first() if repost_id else None
         if repost_id and not repost_source:
