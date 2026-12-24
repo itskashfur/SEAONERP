@@ -1640,14 +1640,25 @@ function editProduct(id) {
     };
     if (dcCanSeeLive()) $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
     if (dcCanCreate()) {
-    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));const data={recipient:"Plot No. 6-3-142, Behind Bharath Petrol Pump, Narsapur 'X' Road, Balanagar, Hyderabad - 500 037, T.S. INDIA",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"36AAYCS5921P1ZA",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
+    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));
+                               const data={recipient:"SEAON ADHESIVE TAPES PVT LTD
+(Manufacturer & Exporter of High Performance Adhesive Tapes)
+Office:66/2/1, Kothapally Village Pudur Måndal Vikarabad - 501501
+GSTIN/UIN: 36AAYCS5921P1ZA
+State Name: Telangana, Code: 36
+E-Mail: sales@seaontapes.com, info@seaontapes.com",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"36AAYCS5921P1ZA",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
     $("#dc-print").onclick=()=>{
       const ids=[...selected.keys()]; if(!ids.length)return;
       const chosen=ids.map(id=>({id,order:liveOrders.find(o=>String(o.id)===id),quantity:qtyByOrder.get(id)})).filter(x=>x.order);
       const first=chosen[0]?.order||{};
       const dcSequenceKey="seaon_delivery_challan_sequence";const dcSequence=Math.max(1,Number(localStorage.getItem(dcSequenceKey)||1));const dcNo=String(dcSequence).padStart(3,"0");
       const m=modal("Delivery Challan Details",`<form id="dc-document-form" class="form-grid">
-        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("Plot No. 6-3-142, Behind Bharath Petrol Pump, Narsapur 'X' Road, Balanagar, Hyderabad - 500 037, T.S. INDIA")}</textarea></div>
+        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD
+(Manufacturer & Exporter of High Performance Adhesive Tapes)
+Office:66/2/1, Kothapally Village Pudur Måndal Vikarabad - 501501
+GSTIN/UIN: 36AAYCS5921P1ZA
+State Name: Telangana, Code: 36
+E-Mail: sales@seaontapes.com, info@seaontapes.com")}</textarea></div>
         <div class="field"><label>D.C. No.</label><input name="dc_number" value="${esc(dcNo)}" required></div>
         <div class="field"><label>Date</label><input type="date" name="challan_date" value="${new Date().toISOString().slice(0,10)}" required></div>
         <div class="field"><label>GST No.</label><input name="gst_number" value="36AAYCS5921P1ZA"></div>
