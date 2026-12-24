@@ -919,7 +919,7 @@ function editProduct(id) {
     pageEl.innerHTML = `
       <section class="card order-create-section">
         <div class="order-section-tabs" role="tablist" aria-label="Order sections">
-          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${state.orders.filter(o=>o.received_status==="rejected"||o.status==="rejected").length}</span>`:""}</button>`).join("")}
+          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${getRejectedOrders().length}</span>`:""}</button>`).join("")}
         </div>
         <div id="createOrdersTabContent"></div>
       </section>`;
@@ -935,13 +935,8 @@ function editProduct(id) {
       return;
     }
     if (activeTab === "rejected") {
-      // A successfully re-posted order should no longer appear in Rejected Orders.
-      // Keep its original record in All Orders for history and traceability.
-      const rows = state.orders.filter(o =>
-        (o.received_status === "rejected" || o.status === "rejected") &&
-        !o.is_cancelled &&
-        !state.orders.some(reposted => String(reposted.repost_of || "") === String(o.id))
-      ).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+      const rows = getRejectedOrders()
+        .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
       content.innerHTML = `<div class="section-head"><div><h2>Rejected Orders</h2><p class="muted">Rejected orders with the factory's reason. Edit and re-post or cancel permanently.</p></div></div>
         <div class="rejected-order-list">${rows.length ? rows.map(o=>`<article class="rejected-order-card">
           <div class="rejected-order-top"><div><strong>${esc(o.product_name||"Product")}</strong><div class="product-tags">${productDisplay(o,{compact:true,hideName:true,quantityWithUnit:false,hideThickness:true})}</div>
@@ -984,15 +979,25 @@ function editProduct(id) {
     content.querySelector("#allOrdersSearch").oninput=draw;draw();
   }
 
+  function getRejectedOrders() {
+    const repostedOrderIds = new Set(
+      state.orders
+        .map(order => Number(order.repost_of))
+        .filter(orderId => Number.isFinite(orderId) && orderId > 0)
+    );
+
+    return state.orders.filter(order =>
+      (order.received_status === "rejected" || order.status === "rejected") &&
+      !order.is_cancelled &&
+      !repostedOrderIds.has(Number(order.id))
+    );
+  }
+
   function openRejectedRepost(order) {
     if (!order) return;
     const wrap = modal("Edit and Re-post Order", `<p class="muted">Update the rejected order details, then submit it as a new order for review.</p><div id="repostOrderHost"></div>`);
     const host = wrap.querySelector("#repostOrderHost");
-    renderOrderForm(host, order, () => {
-      wrap.remove();
-      toast("Order re-posted successfully.");
-      loadPage("orders").then(() => renderOrders("rejected"));
-    });
+    renderOrderForm(host, order, () => { wrap.remove(); toast("Order re-posted successfully."); loadPage("orders").then(()=>renderOrders("all")); });
   }
 
 
