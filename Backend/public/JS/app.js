@@ -902,6 +902,10 @@ function editProduct(id) {
     m.querySelector("#receiveForm").onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.product=Number(data.product);data.quantity=Number(data.quantity);try{await API.inventory.receive(data);m.remove();toast("Stock received.");loadPage("inventory")}catch(ex){toast(ex.message,"error")}};
   }
 
+  // Keep successfully re-posted or cancelled orders out of the rejected tab
+  // immediately, even if the refreshed API response is briefly stale.
+  const locallyRemovedRejectedOrderIds = new Set();
+
   function renderOrders(activeTab = "new") {
     const canNew = canAny("orders.new.view", "orders.create", "orders.create.post", "orders.create.email", "orders.write");
     const canRejected = can("orders.rejected.view") || receivedCanRejected();
@@ -940,6 +944,7 @@ function editProduct(id) {
       const rows = state.orders.filter(o =>
         (o.received_status === "rejected" || o.status === "rejected") &&
         !o.is_cancelled &&
+        !locallyRemovedRejectedOrderIds.has(String(o.id)) &&
         !state.orders.some(reposted => String(reposted.repost_of || "") === String(o.id))
       ).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
       content.innerHTML = `<div class="section-head"><div><h2>Rejected Orders</h2><p class="muted">Rejected orders with the factory's reason. Edit and re-post or cancel permanently.</p></div></div>
@@ -954,7 +959,7 @@ function editProduct(id) {
         const order=state.orders.find(o=>String(o.id)===button.dataset.cancelRejected);
         if(!order||!confirm(`Permanently cancel rejected order ${order.order_group_code||order.order_number}?`))return;
         button.disabled=true;
-        try{await API.orders.cancelRejected(order.id);toast("Rejected order cancelled permanently.");await loadPage("orders");renderOrders("rejected");}
+        try{await API.orders.cancelRejected(order.id);locallyRemovedRejectedOrderIds.add(String(order.id));toast("Rejected order cancelled permanently.");await loadPage("orders");renderOrders("rejected");}
         catch(error){toast(error.message||"Could not cancel order.","error");button.disabled=false;}
       });
       return;
@@ -989,6 +994,7 @@ function editProduct(id) {
     const wrap = modal("Edit and Re-post Order", `<p class="muted">Update the rejected order details, then submit it as a new order for review.</p><div id="repostOrderHost"></div>`);
     const host = wrap.querySelector("#repostOrderHost");
     renderOrderForm(host, order, () => {
+      locallyRemovedRejectedOrderIds.add(String(order.id));
       wrap.remove();
       toast("Order re-posted successfully.");
       loadPage("orders").then(() => renderOrders("rejected"));
@@ -1575,7 +1581,7 @@ function editProduct(id) {
     const detailLine = o => o.notes ? `<div class="dc-details"><span>Note: ${esc(o.notes)}</span></div>` : "";
     pageEl.innerHTML = `
       <section class="card dc-shell">
-        <div class="dc-tabs">${dcCanSeeLive()?`<button class="dc-tab ${activeTab==="live"?"active":""}" data-dc-tab="live">Pending DC</button>`:""}<button class="dc-tab ${activeTab==="saved"?"active":""}" data-dc-tab="saved">Despatched DC</button></div>
+        <div class="dc-tabs">${dcCanSeeLive()?`<button class="dc-tab ${activeTab==="live"?"active":""}" data-dc-tab="live">Pending DC</button>`:""}<button class="dc-tab ${activeTab==="saved"?"active":""}" data-dc-tab="saved">Dispatched DC</button></div>
         <div id="dc-live-panel" ${dcCanSeeLive()&&activeTab==="live"?"":"hidden"}>
           <div class="table-wrap"><table class="data-table dc-table"><thead><tr>${dcCanCreate()?'<th><input type="checkbox" id="dc-select-all" aria-label="Select all orders"></th>':""}<th>DATE</th><th>ORD</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>QTY</th></tr></thead><tbody id="dc-live-rows"></tbody></table></div>
           ${dcCanCreate()?`<div class="dc-footer"><span class="muted" id="dc-selection-hint">Select an order first, then select its product.</span><div><button class="btn" id="dc-show" disabled>SHOW DC</button> <button class="btn primary" id="dc-print" disabled>PRINT DC</button></div></div>`:""}
@@ -2367,3 +2373,9 @@ function select(label, name, values = []) {
   // Open the first module this user is allowed to access.
   if (state.page) loadPage(state.page);
 });
+
+
+
+
+
+
