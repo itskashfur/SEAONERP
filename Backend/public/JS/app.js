@@ -1655,7 +1655,7 @@ function editProduct(id) {
       const first=chosen[0]?.order||{};
       const dcSequenceKey="seaon_delivery_challan_sequence";const dcSequence=Math.max(1,Number(localStorage.getItem(dcSequenceKey)||1));const dcNo=String(dcSequence).padStart(3,"0");
       const m=modal("Delivery Challan Details",`<form id="dc-document-form" class="form-grid">
-        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD\n(Manufacturer & Exporter of High Performance Adhesive Tapes)\nOffice: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501\nState Name: Telangana, Code: 36\nE-Mail: sales@seaontapes.com, info@seaontapes.com")}</textarea></div>
+        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD")}</textarea></div>
         <div class="field"><label>D.C. No.</label><input name="dc_number" value="${esc(dcNo)}" required></div>
         <div class="field"><label>Date</label><input type="date" name="challan_date" value="${new Date().toISOString().slice(0,10)}" required></div>
         <div class="field"><label>GST No.</label><input name="gst_number" value="36AAYCS5921P1ZA"></div>
