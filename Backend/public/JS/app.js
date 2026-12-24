@@ -1579,7 +1579,7 @@ function editProduct(id) {
       body.innerHTML = liveOrders.length ? liveOrders.map(o => {
         const id=String(o.id), orderChecked=selectedOrders.has(id), checked=selected.has(id), qty=qtyByOrder.get(id)||Math.max(1,remaining(o));
         const max=remaining(o);
-        return `<tr class="dc-order-row">${dcCanCreate()?`<td><input type="checkbox" data-dc-order="${id}" ${orderChecked?"checked":""}></td>`:""}<td>${date(o.created_at)}</td><td><b>${esc(o.order_group_code || o.order_number || "—")}</b></td><td>${dcCanCreate()?`<label class="dc-product-choice"><input type="checkbox" data-dc-product="${id}" ${checked?"checked":""} ${orderChecked?"":"disabled"}> ${productDisplay(o)}</label>`:productDisplay(o)}${detailLine(o)}</td><td>${badge(o.status||"Packed")}</td><td>${priorityBadge(o.priority)}</td><td>${dcCanCreate()?`<div class="dc-qty"><button data-dc-minus="${id}" ${!checked||qty<=1?"disabled":""}>−</button><input aria-label="Quantity" type="number" min="0.0001" step="0.0001" max="${max}" value="${qty}" data-dc-qty="${id}" ${!checked?"disabled":""} style="width:88px;text-align:center"><button data-dc-plus="${id}" ${!checked||qty>=max?"disabled":""}>+</button></div><small class="muted">Remaining: ${fmt(max)} ${esc(o.unit||"")}</small>`:`${fmt(max)} ${esc(o.unit||"")}`}</td></tr>`;
+        return `<tr class="dc-order-row">${dcCanCreate()?`<td><input type="checkbox" data-dc-order="${id}" ${orderChecked?"checked":""}></td>`:""}<td>${date(o.created_at)}</td><td><b>${esc(o.order_group_code || o.order_number || "—")}</b></td><td>${dcCanCreate()?`<label class="dc-product-choice"><input type="checkbox" data-dc-product="${id}" ${checked?"checked":""} ${orderChecked?"":"disabled"}> ${productDisplay(o)}</label>`:productDisplay(o)}${detailLine(o)}</td><td>${badge(o.status||"Packed")}</td><td>${priorityBadge(o.priority)}</td><td>${dcCanCreate()?`<div class="dc-qty"><button type="button" aria-label="Decrease quantity" data-dc-minus="${id}" ${!checked||qty<=1?"disabled":""}>−</button><input aria-label="Quantity" type="number" inputmode="decimal" min="0.0001" step="0.0001" max="${max}" value="${qty}" data-dc-qty="${id}" ${!checked?"disabled":""}><button type="button" aria-label="Increase quantity" data-dc-plus="${id}" ${!checked||qty>=max?"disabled":""}>+</button></div><small class="muted">Remaining: ${fmt(max)} ${esc(o.unit||"")}</small>`:`${fmt(max)} ${esc(o.unit||"")}`}</td></tr>`;
       }).join("") : `<tr><td colspan="7">${empty("No packed orders are currently available for dispatch.")}</td></tr>`;
       body.querySelectorAll("[data-dc-order]").forEach(el=>el.onchange=()=>{const id=el.dataset.dcOrder;if(el.checked){selectedOrders.add(id);}else{selectedOrders.delete(id);selected.delete(id);}renderLive();});
       body.querySelectorAll("[data-dc-product]").forEach(el=>el.onchange=()=>{const id=el.dataset.dcProduct;if(el.checked){selected.set(id,true);qtyByOrder.set(id,Math.max(1,remaining(liveOrders.find(o=>String(o.id)===id))));}else selected.delete(id);renderLive();});
@@ -1596,12 +1596,17 @@ function editProduct(id) {
     const challanHtml = (data, rows, dcNumber) => {
       const h=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
       const totalAmount=rows.reduce((sum,r)=>sum+Number(r.amount||0),0);
+      const dateForPrint=value=>{const raw=String(value||"");const match=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);return match?`${match[3]}/${match[2]}/${match[1]}`:raw;};
+      // A small, varied angle and position makes the scanned stamp look hand-applied.
+      const stampRotation=(Math.random()*16-8).toFixed(1);
+      const stampRight=(12+Math.random()*22).toFixed(1);
+      const stampBottom=(25+Math.random()*10).toFixed(1);
       const productRows=rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${h(r.product_name||r.order?.product_name||"—")}</b><div class="details">${h(r.details||[r.order?.color||r.order?.colour,r.order?.liner_type||r.order?.liner,r.order?.size].filter(Boolean).join(" · "))}</div></td><td class="qty">${h(fmt(r.quantity))} ${h(r.unit||r.order?.unit||"")}</td><td class="amount">₹ ${h(Number(r.amount||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr>`).join("");
       return `<!doctype html><html><head><meta charset="utf-8"><title>Delivery Challan ${h(dcNumber)}</title><style>
       @page{size:A4;margin:10mm}*{box-sizing:border-box}body{font:11px Arial,sans-serif;color:#111;margin:0}.sheet{min-height:277mm;border:1px solid #222;padding:10px;display:flex;flex-direction:column}
       .company-head{display:grid;grid-template-columns:24% 1fr 20%;align-items:center;gap:10px;min-height:88px;border-bottom:2px solid #222;padding:4px 2px 12px}
       .logo{display:flex;align-items:center;gap:8px;font-size:22px;font-weight:800;color:#1248d8}.logo-mark{width:38px;height:38px;border-radius:11px;background:#1248d8;color:white;display:grid;place-items:center;font-size:24px}.tagline{font-size:9px;color:#555;font-weight:400;margin-left:46px}
-      .address{text-align:center;font-size:10px;line-height:1.45}.address strong{font-size:13px}.phone{text-align:right;font-size:11px;font-weight:700}
+      .address{text-align:center;font-size:10px;line-height:1.45}.address strong{font-size:13px}.phone{align-self:center;text-align:right;font-size:11px;font-weight:700;transform:translateY(-4px)}
       .title{text-align:center;font-size:18px;font-weight:800;text-decoration:underline;margin:12px 0 7px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px 18px;padding:8px 2px;border-bottom:1px solid #333}.meta div{min-height:16px;white-space:pre-wrap}.meta b{display:inline-block;min-width:78px}
       table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #333;padding:7px 6px;text-align:left}th{background:#f0f0f0;font-weight:700}.qty{white-space:nowrap;width:22%}.amount{text-align:right;white-space:nowrap;width:24%}.details{font-size:9px;color:#444;margin-top:3px}.total td{text-align:right;font-weight:800;font-size:12px;background:#fafafa}.note{padding:9px 2px;white-space:pre-wrap}.spacer{flex:1;min-height:22mm}
       .footer{border-top:1px solid #333;padding-top:8px;font-weight:600}.gst{margin:3px 0 10px}.terms{font-size:9px;font-weight:400;line-height:1.35}.sign{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:28px}.sign div{border-top:1px solid #333;padding-top:5px;text-align:center;font-size:10px}
@@ -1612,16 +1617,19 @@ function editProduct(id) {
       <div class="address"><strong>SEAON ADHESIVE TAPES PVT LTD</strong><br>(Manufacturer &amp; Exporter of High Performance Adhesive Tapes)<br>Office: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501<br>GSTIN/UIN: 36AAYCS5921P1ZA<br>State Name: Telangana, Code: 36<br>E-Mail: sales@seaontapes.com, info@seaontapes.com</div>
       <div class="phone">Phone No.<br>9849840990</div></header>
       <div class="title">DELIVERY CHALLAN</div>
-      <section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(data.challan_date||"")}</div><div><b>GST No.:</b> ${h(data.gst_number||"36AAYCS5921P1ZA")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div><div><b>Contact No.:</b> 9849840990</div></section>
+      <section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(dateForPrint(data.challan_date))}</div><div><b>GST No.:</b> ${h(data.gst_number||"36AAYCS5921P1ZA")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div><div><b>Contact No.:</b> 9849840990</div></section>
       <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Amount (INR)</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
-      <div class="note"><b>Note:</b> ${h(data.notes||"")}</div><div class="spacer"></div>
+      <div class="note"><b>Addition Product:</b> ${h(data.notes||"")}</div><div class="spacer"></div>
       <footer class="footer"><b>${h(data.transfer_details||"Stock Transfer From Factory to Warehouse")}</b><div class="gst">Our GST No.: 36AAYCS5921P1ZA</div>
       <div class="terms">1) Received the above mentioned goods in good quality &amp; accurate quantity as mentioned above.<br>2) Once material is sold &amp; delivered will not be taken back or exchanged.<br>3) Please return the copy duly signed &amp; stamped.</div>
       <div class="sign"><div>Receiver's Signature<br><span class="small">(Rubber Stamp Requested)</span></div><div>Authorised Signature<br><span class="small">(Store Manager / Stamp)</span></div></div>
-      </footer><div class="stamp-wrap"><img src="/app/assets/seaon-company-stamp.webp" alt="SEAON company stamp"></div></div></body></html>`;
+      </footer><div class="stamp-wrap" style="right:${stampRight}mm;bottom:${stampBottom}mm;transform:rotate(${stampRotation}deg)"><img src="/app/assets/seaon-company-stamp.png" alt="SEAON company stamp"></div></div></body></html>`;
     };
     const addChallanAmounts = rows => {
-      const target=75000+Math.floor(Math.random()*5001);
+      if(rows.length && rows.every(row=>Number.isFinite(Number(row.amount)) && Number(row.amount)>0)) return rows;
+      const target=rows.length===1
+        ? 70000+Math.floor(Math.random()*10001)
+        : 75000+Math.floor(Math.random()*5001);
       const weights=rows.map(r=>Math.max(1,Number(r.quantity||1))*(0.75+Math.random()*0.5));
       const weightTotal=weights.reduce((a,b)=>a+b,0);
       let allocated=0;
@@ -1632,7 +1640,7 @@ function editProduct(id) {
       });
     };
     const openChallan=(data,rows,no,doPrint=false)=>{rows=addChallanAmounts(rows);const w=window.open("","_blank","width=1000,height=900");if(!w){toast("Allow pop-ups to show or print the challan.","warning");return;}w.document.open();w.document.write(challanHtml(data,rows,no));w.document.close();if(doPrint)w.onload=()=>w.print();};
-    const printSnapshot=c=>{const d=c.document_data||{};openChallan(d,[{product_name:d.product_name||c.product_name,quantity:c.quantity,unit:d.unit||c.unit,details:[d.product_details?.colour,d.product_details?.size,d.product_details?.thickness,d.product_details?.liner_type].filter(Boolean).join(" · ")}],d.dc_number||c.challan_number,true);};
+    const printSnapshot=c=>{const d=c.document_data||{};const savedAmount=Number(d.amount);const row={product_name:d.product_name||c.product_name,quantity:c.quantity,unit:d.unit||c.unit,details:[d.product_details?.colour,d.product_details?.size,d.product_details?.thickness,d.product_details?.liner_type].filter(Boolean).join(" · ")};if(Number.isFinite(savedAmount)&&savedAmount>0)row.amount=savedAmount;openChallan(d,[row],d.dc_number||c.challan_number,true);};
     const renderSaved = () => {
       const body=$("#dc-saved-rows");
       body.innerHTML=challans.length?challans.map(c=>`<tr><td>${date(c.order_created_at)}</td><td>${date(c.printed_at||c.issued_at)}</td><td><b>${esc(c.product_name||"—")}</b><div class="muted small">${esc(c.order_group_code || c.order_number || "")} · ${esc(c.challan_number||"")}</div>${c.document_data?.notes?`<small>${esc(c.document_data.notes)}</small>`:""}</td><td>${fmt(c.quantity)} ${esc(c.unit||"")}</td><td>${badge(c.status==="completed"?"Delivered":"Saved")}</td><td>${priorityBadge(c.priority)}</td>${dcCanCreate()?`<td><button class="btn small primary" data-dc-show-saved="${c.id}">SHOW / PRINT</button></td>`:""}</tr>`).join(""):`<tr><td colspan="${dcCanCreate()?7:6}">${empty("No completed delivery challans yet.")}</td></tr>`;
@@ -1653,7 +1661,7 @@ function editProduct(id) {
         <div class="field"><label>GST No.</label><input name="gst_number" value="36AAYCS5921P1ZA"></div>
         <div class="field"><label>Vehicle No.</label><input name="vehicle_number" placeholder="Enter vehicle number"></div>
         <div class="field full"><label>Selected Products & Quantity</label><div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Details</th><th>Quantity</th></tr></thead><tbody>${chosen.map(x=>`<tr><td>${esc(x.order.product_name||"—")}</td><td>${esc([x.order.color||x.order.colour,x.order.size,x.order.thickness,x.order.liner_type||x.order.liner].filter(Boolean).join(" · ")||"—")}</td><td><input type="number" min="0.0001" max="${remaining(x.order)}" step="0.0001" name="dc_qty_${esc(x.id)}" value="${fmt(x.quantity)}" style="width:100px"> ${esc(x.order.unit||"")}</td></tr>`).join("")}</tbody></table></div></div>
-        <div class="field full"><label>Note</label><textarea name="notes" rows="3" placeholder="Add challan notes"></textarea></div>
+        <div class="field full"><label>Addition Product</label><textarea name="notes" rows="3" placeholder="Enter additional product details"></textarea></div>
         <div class="field full"><label>Stock Transfer</label><input name="transfer_details" value="Stock Transfer From Factory to Warehouse"></div>
         <div class="field full"><button class="btn primary" type="submit">Save & Print Challan (${chosen.length} products)</button></div>
       </form>`);
@@ -1662,15 +1670,16 @@ function editProduct(id) {
         const fields=Object.fromEntries(new FormData(form));chosen.forEach(item=>{const qtyInput=form.elements[`dc_qty_${item.id}`];if(qtyInput){const typed=Number(qtyInput.value);if(Number.isFinite(typed)&&typed>0&&typed<=remaining(item.order))item.quantity=typed;}});const printWindow=window.open("","_blank","width=1000,height=900");
         if(!printWindow){submit.disabled=false;toast("Allow pop-ups to print the challan.","warning");return;}
         try{
+          const amountRows=addChallanAmounts(chosen.map(item=>({quantity:item.quantity,unit:item.order.unit})));
           const savedRows=[];
-          for(const item of chosen){
+          for(const [index,item] of chosen.entries()){
             const draft=await API.deliveryChallans.create(Number(item.id));
-            const documentData={...fields,company_name:"Seaon Adhesive Tapes Pvt. Limited.",factory_address:"Sy No: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad Dist, T.S., India.",office_address:"66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501, Telangana, India.",telephone:"9000212123",website:"www.seaontapes.com",product_name:item.order.product_name||"",unit:item.order.unit||"",product_details:{colour:item.order.color||item.order.colour||"",size:item.order.size||"",thickness:item.order.thickness||"",liner_type:item.order.liner_type||item.order.liner||""}};
+            const documentData={...fields,amount:amountRows[index].amount,company_name:"Seaon Adhesive Tapes Pvt. Limited.",factory_address:"Sy No: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad Dist, T.S., India.",office_address:"66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501, Telangana, India.",telephone:"9000212123",website:"www.seaontapes.com",product_name:item.order.product_name||"",unit:item.order.unit||"",product_details:{colour:item.order.color||item.order.colour||"",size:item.order.size||"",thickness:item.order.thickness||"",liner_type:item.order.liner_type||item.order.liner||""}};
             const saved=await API.deliveryChallans.save(draft.id,item.quantity,documentData,"print");
-            savedRows.push({order:item.order,quantity:item.quantity,saved});
+            savedRows.push({order:item.order,quantity:item.quantity,saved,amount:amountRows[index].amount});
           }
           const escHtml=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-          const printableRows=savedRows.map(x=>({order:x.order,product_name:x.order.product_name,quantity:x.quantity,unit:x.order.unit}));
+          const printableRows=savedRows.map(x=>({order:x.order,product_name:x.order.product_name,quantity:x.quantity,unit:x.order.unit,amount:x.amount}));
           localStorage.setItem(dcSequenceKey,String(dcSequence+1));
           printWindow.document.open();printWindow.document.write(challanHtml(fields,printableRows,fields.dc_number));printWindow.document.close();m.remove();toast("Delivery challan saved and prepared for printing.");await loadPage("delivery-challan");
         }catch(err){printWindow.close();submit.disabled=false;toast(err.message||"Could not save delivery challan.","error");}
