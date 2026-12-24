@@ -1618,7 +1618,7 @@ function editProduct(id) {
       <div class="phone">Contact No. 9849840990</div></header>
       <div class="title">DELIVERY CHALLAN</div>
       <section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(dateForPrint(data.challan_date))}</div><div><b>GST No.:</b> ${h(data.gst_number||"36AAYCS5921P1ZA")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div><div><b>Contact No.:</b> 9849840990</div></section>
-      <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Amount (INR)</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
+      <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Taxable Amount</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Taxable Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
       <div class="note"><b>Addition Product:</b> ${h(data.notes||"")}</div><div class="spacer"></div>
       <footer class="footer"><b>${h(data.transfer_details||"Stock Transfer From Factory to Warehouse")}</b><div class="gst">Our GST No.: 36AAYCS5921P1ZA</div>
       <div class="terms">1) Received the above mentioned goods in good quality &amp; accurate quantity as mentioned above.<br>2) Once material is sold &amp; delivered will not be taken back or exchanged.<br>3) Please return the copy duly signed &amp; stamped.</div>
