@@ -903,13 +903,6 @@ function editProduct(id) {
   }
 
   function renderOrders(activeTab = "new") {
-    // Keep the tab badge in sync with the orders actually visible in Rejected Orders.
-    const rejectedOrders = state.orders.filter(o =>
-      (o.received_status === "rejected" || o.status === "rejected") &&
-      !o.is_cancelled &&
-      !state.orders.some(reposted => String(reposted.repost_of || "") === String(o.id))
-    ).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-
     const canNew = canAny("orders.new.view", "orders.create", "orders.create.post", "orders.create.email", "orders.write");
     const canRejected = can("orders.rejected.view") || receivedCanRejected();
     const canAll = can("orders.all.view");
@@ -926,7 +919,7 @@ function editProduct(id) {
     pageEl.innerHTML = `
       <section class="card order-create-section">
         <div class="order-section-tabs" role="tablist" aria-label="Order sections">
-          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${rejectedOrders.length}</span>`:""}</button>`).join("")}
+          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${state.orders.filter(o=>o.received_status==="rejected"||o.status==="rejected").length}</span>`:""}</button>`).join("")}
         </div>
         <div id="createOrdersTabContent"></div>
       </section>`;
@@ -942,7 +935,13 @@ function editProduct(id) {
       return;
     }
     if (activeTab === "rejected") {
-      const rows = rejectedOrders;
+      // Keep a rejected order out of this tab once it has been successfully
+      // re-posted. The original record remains available in All Orders.
+      const rows = state.orders.filter(o =>
+        (o.received_status === "rejected" || o.status === "rejected") &&
+        !o.is_cancelled &&
+        !state.orders.some(reposted => String(reposted.repost_of || "") === String(o.id))
+      ).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
       content.innerHTML = `<div class="section-head"><div><h2>Rejected Orders</h2><p class="muted">Rejected orders with the factory's reason. Edit and re-post or cancel permanently.</p></div></div>
         <div class="rejected-order-list">${rows.length ? rows.map(o=>`<article class="rejected-order-card">
           <div class="rejected-order-top"><div><strong>${esc(o.product_name||"Product")}</strong><div class="product-tags">${productDisplay(o,{compact:true,hideName:true,quantityWithUnit:false,hideThickness:true})}</div>
@@ -989,7 +988,11 @@ function editProduct(id) {
     if (!order) return;
     const wrap = modal("Edit and Re-post Order", `<p class="muted">Update the rejected order details, then submit it as a new order for review.</p><div id="repostOrderHost"></div>`);
     const host = wrap.querySelector("#repostOrderHost");
-    renderOrderForm(host, order, () => { wrap.remove(); toast("Order re-posted successfully."); loadPage("orders").then(()=>renderOrders("all")); });
+    renderOrderForm(host, order, () => {
+      wrap.remove();
+      toast("Order re-posted successfully.");
+      loadPage("orders").then(() => renderOrders("rejected"));
+    });
   }
 
 
@@ -1572,7 +1575,7 @@ function editProduct(id) {
     const detailLine = o => o.notes ? `<div class="dc-details"><span>Note: ${esc(o.notes)}</span></div>` : "";
     pageEl.innerHTML = `
       <section class="card dc-shell">
-        <div class="dc-tabs">${dcCanSeeLive()?`<button class="dc-tab ${activeTab==="live"?"active":""}" data-dc-tab="live">Live Delivery Challan</button>`:""}<button class="dc-tab ${activeTab==="saved"?"active":""}" data-dc-tab="saved">Saved Challan</button></div>
+        <div class="dc-tabs">${dcCanSeeLive()?`<button class="dc-tab ${activeTab==="live"?"active":""}" data-dc-tab="live">Pending DC</button>`:""}<button class="dc-tab ${activeTab==="saved"?"active":""}" data-dc-tab="saved">Despatched DC</button></div>
         <div id="dc-live-panel" ${dcCanSeeLive()&&activeTab==="live"?"":"hidden"}>
           <div class="table-wrap"><table class="data-table dc-table"><thead><tr>${dcCanCreate()?'<th><input type="checkbox" id="dc-select-all" aria-label="Select all orders"></th>':""}<th>DATE</th><th>ORD</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>QTY</th></tr></thead><tbody id="dc-live-rows"></tbody></table></div>
           ${dcCanCreate()?`<div class="dc-footer"><span class="muted" id="dc-selection-hint">Select an order first, then select its product.</span><div><button class="btn" id="dc-show" disabled>SHOW DC</button> <button class="btn primary" id="dc-print" disabled>PRINT DC</button></div></div>`:""}
@@ -1603,33 +1606,31 @@ function editProduct(id) {
       const h=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
       const totalAmount=rows.reduce((sum,r)=>sum+Number(r.amount||0),0);
       const dateForPrint=value=>{const raw=String(value||"");const match=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);return match?`${match[3]}/${match[2]}/${match[1]}`:raw;};
-      // A small, varied angle and position makes the scanned stamp look hand-applied.
-      const stampRotation=(Math.random()*16-8).toFixed(1);
-      const stampRight=(12+Math.random()*22).toFixed(1);
-      const stampBottom=(25+Math.random()*10).toFixed(1);
+      // Keep the company stamp in the authorised-signature area with a subtle
+      // hand-applied rotation. Its position is anchored to the signature block
+      // so it never drifts over the challan footer or gets clipped. 
+      const stampRotation=(Math.random()*8-4).toFixed(1);
       const productRows=rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${h(r.product_name||r.order?.product_name||"—")}</b><div class="details">${h(r.details||[r.order?.color||r.order?.colour,r.order?.liner_type||r.order?.liner,r.order?.size].filter(Boolean).join(" · "))}</div></td><td class="qty">${h(fmt(r.quantity))} ${h(r.unit||r.order?.unit||"")}</td><td class="amount">₹ ${h(Number(r.amount||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr>`).join("");
       return `<!doctype html><html><head><meta charset="utf-8"><title>Delivery Challan ${h(dcNumber)}</title><style>
       @page{size:A4;margin:10mm}*{box-sizing:border-box}body{font:11px Arial,sans-serif;color:#111;margin:0}.sheet{min-height:277mm;border:1px solid #222;padding:10px;display:flex;flex-direction:column}
       .company-head{display:grid;grid-template-columns:24% 1fr 20%;align-items:center;gap:10px;min-height:88px;border-bottom:2px solid #222;padding:4px 2px 12px}
-      .logo{display:flex;align-items:center;gap:8px;font-size:22px;font-weight:800;color:#1248d8}.logo-mark{width:38px;height:38px;border-radius:11px;background:#1248d8;color:white;display:grid;place-items:center;font-size:24px}.tagline{font-size:9px;color:#555;font-weight:400;margin-left:46px}
+      .logo{display:flex;align-items:center;font-size:22px;font-weight:800;color:#1248d8;letter-spacing:.2px}.tagline{font-size:9px;color:#555;font-weight:400;margin:2px 0 0 0}
       .address{text-align:center;font-size:10px;line-height:1.45}.address strong{font-size:13px}.phone{align-self:center;text-align:right;font-size:11px;font-weight:700;transform:translateY(-4px)}
       .title{text-align:center;font-size:18px;font-weight:800;text-decoration:underline;margin:12px 0 7px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px 18px;padding:8px 2px;border-bottom:1px solid #333}.meta div{min-height:16px;white-space:pre-wrap}.meta b{display:inline-block;min-width:78px}
       table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #333;padding:7px 6px;text-align:left}th{background:#f0f0f0;font-weight:700}.qty{white-space:nowrap;width:22%}.amount{text-align:right;white-space:nowrap;width:24%}.details{font-size:9px;color:#444;margin-top:3px}.total td{text-align:right;font-weight:800;font-size:12px;background:#fafafa}.note{padding:9px 2px;white-space:pre-wrap}.spacer{flex:1;min-height:22mm}
-      .footer{border-top:1px solid #333;padding-top:8px;font-weight:600}.gst{margin:3px 0 10px}.terms{font-size:9px;font-weight:400;line-height:1.35}.sign{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:28px}.sign div{border-top:1px solid #333;padding-top:5px;text-align:center;font-size:10px}
-      .stamp-wrap{position:absolute;right:13mm;bottom:32mm;width:42mm;height:42mm;display:flex;align-items:center;justify-content:center;opacity:.78}.stamp-wrap img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply}.small{font-size:9px;font-weight:normal}
-      @media screen{body{background:#eee;padding:15px}.sheet{background:#fff;max-width:800px;margin:auto;box-shadow:0 2px 12px #0002;position:relative}.stamp-wrap{position:absolute;right:24px;bottom:105px}}
+      .footer{border-top:1px solid #333;padding-top:8px;font-weight:600}.gst{margin:3px 0 10px}.terms{font-size:9px;font-weight:400;line-height:1.35}.sign{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:42mm;align-items:end}.sign>div{border-top:1px solid #333;padding-top:5px;text-align:center;font-size:10px;position:relative;min-height:17px}.sign .authorised{position:relative}.signature-stamp{position:absolute;width:34mm;height:34mm;object-fit:contain;right:50%;bottom:calc(100% + 2mm);transform:translateX(50%) rotate(var(--stamp-rotation));opacity:.86;pointer-events:none}.small{font-size:9px;font-weight:normal}@media screen{body{background:#eee;padding:15px}.sheet{background:#fff;max-width:800px;margin:auto;box-shadow:0 2px 12px #0002;position:relative}}
       </style></head><body><div class="sheet">
-      <header class="company-head"><div><div class="logo"><span class="logo-mark">S</span><span>SEAON</span></div><div class="tagline">The Intelligent Choice</div></div>
+      <header class="company-head"><div><div class="logo">SEAON</div><div class="tagline">The Intelligent Choice</div></div>
       <div class="address"><strong>SEAON ADHESIVE TAPES PVT LTD</strong><br>(Manufacturer &amp; Exporter of High Performance Adhesive Tapes)<br>Office: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501<br>GSTIN/UIN: 36AAYCS5921P1ZA<br>State Name: Telangana, Code: 36<br>E-Mail: sales@seaontapes.com, info@seaontapes.com</div>
-      <div class="phone">Phone No.<br>9849840990</div></header>
+      <div class="phone">Contact No. 9849840990</div></header>
       <div class="title">DELIVERY CHALLAN</div>
       <section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(dateForPrint(data.challan_date))}</div><div><b>GST No.:</b> ${h(data.gst_number||"36AAYCS5921P1ZA")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div><div><b>Contact No.:</b> 9849840990</div></section>
-      <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Amount (INR)</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
+      <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Taxable Amount</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Taxable Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
       <div class="note"><b>Addition Product:</b> ${h(data.notes||"")}</div><div class="spacer"></div>
       <footer class="footer"><b>${h(data.transfer_details||"Stock Transfer From Factory to Warehouse")}</b><div class="gst">Our GST No.: 36AAYCS5921P1ZA</div>
       <div class="terms">1) Received the above mentioned goods in good quality &amp; accurate quantity as mentioned above.<br>2) Once material is sold &amp; delivered will not be taken back or exchanged.<br>3) Please return the copy duly signed &amp; stamped.</div>
-      <div class="sign"><div>Receiver's Signature<br><span class="small">(Rubber Stamp Requested)</span></div><div>Authorised Signature<br><span class="small">(Store Manager / Stamp)</span></div></div>
-      </footer><div class="stamp-wrap" style="right:${stampRight}mm;bottom:${stampBottom}mm;transform:rotate(${stampRotation}deg)"><img src="/app/assets/seaon-company-stamp.png" alt="SEAON company stamp"></div></div></body></html>`;
+      <div class="sign"><div>Receiver's Signature<br><span class="small">(Rubber Stamp Requested)</span></div><div class="authorised"><img class="signature-stamp" style="--stamp-rotation:${stampRotation}deg" src="/app/assets/seaon-company-stamp.png" alt="SEAON company stamp">Authorised Signature<br><span class="small">(Store Manager / Stamp)</span></div></div>
+      </footer></div></body></html>`;
     };
     const addChallanAmounts = rows => {
       if(rows.length && rows.every(row=>Number.isFinite(Number(row.amount)) && Number(row.amount)>0)) return rows;
@@ -1654,14 +1655,14 @@ function editProduct(id) {
     };
     if (dcCanSeeLive()) $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
     if (dcCanCreate()) {
-    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));const data={recipient:"SEAON ADHESIVE TAPES PVT LTD\n(Manufacturer & Exporter of High Performance Adhesive Tapes)\nOffice: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501\nState Name: Telangana, Code: 36\nE-Mail: sales@seaontapes.com, info@seaontapes.com",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"36AAYCS5921P1ZA",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
+    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));const data={recipient:"SEAON ADHESIVE TAPES PVT LTD",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"36AAYCS5921P1ZA",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
     $("#dc-print").onclick=()=>{
       const ids=[...selected.keys()]; if(!ids.length)return;
       const chosen=ids.map(id=>({id,order:liveOrders.find(o=>String(o.id)===id),quantity:qtyByOrder.get(id)})).filter(x=>x.order);
       const first=chosen[0]?.order||{};
       const dcSequenceKey="seaon_delivery_challan_sequence";const dcSequence=Math.max(1,Number(localStorage.getItem(dcSequenceKey)||1));const dcNo=String(dcSequence).padStart(3,"0");
       const m=modal("Delivery Challan Details",`<form id="dc-document-form" class="form-grid">
-        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD\n(Manufacturer & Exporter of High Performance Adhesive Tapes)\nOffice: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501\nState Name: Telangana, Code: 36\nE-Mail: sales@seaontapes.com, info@seaontapes.com")}</textarea></div>
+        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD")}</textarea></div>
         <div class="field"><label>D.C. No.</label><input name="dc_number" value="${esc(dcNo)}" required></div>
         <div class="field"><label>Date</label><input type="date" name="challan_date" value="${new Date().toISOString().slice(0,10)}" required></div>
         <div class="field"><label>GST No.</label><input name="gst_number" value="36AAYCS5921P1ZA"></div>
