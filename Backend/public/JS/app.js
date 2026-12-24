@@ -1566,7 +1566,7 @@ function editProduct(id) {
     const detailLine = o => o.notes ? `<div class="dc-details"><span>Note: ${esc(o.notes)}</span></div>` : "";
     pageEl.innerHTML = `
       <section class="card dc-shell">
-        <div class="dc-tabs">${dcCanSeeLive()?`<button class="dc-tab ${activeTab==="live"?"active":""}" data-dc-tab="live">Live Delivery Challan</button>`:""}<button class="dc-tab ${activeTab==="saved"?"active":""}" data-dc-tab="saved">Saved Challan</button></div>
+        <div class="dc-tabs">${dcCanSeeLive()?`<button class="dc-tab ${activeTab==="live"?"active":""}" data-dc-tab="live">Pendin DC</button>`:""}<button class="dc-tab ${activeTab==="saved"?"active":""}" data-dc-tab="saved">Despatched DC</button></div>
         <div id="dc-live-panel" ${dcCanSeeLive()&&activeTab==="live"?"":"hidden"}>
           <div class="table-wrap"><table class="data-table dc-table"><thead><tr>${dcCanCreate()?'<th><input type="checkbox" id="dc-select-all" aria-label="Select all orders"></th>':""}<th>DATE</th><th>ORD</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th><th>QTY</th></tr></thead><tbody id="dc-live-rows"></tbody></table></div>
           ${dcCanCreate()?`<div class="dc-footer"><span class="muted" id="dc-selection-hint">Select an order first, then select its product.</span><div><button class="btn" id="dc-show" disabled>SHOW DC</button> <button class="btn primary" id="dc-print" disabled>PRINT DC</button></div></div>`:""}
