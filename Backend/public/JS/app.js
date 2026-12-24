@@ -1613,10 +1613,10 @@ function editProduct(id) {
       </style></head><body><div class="sheet">
       <header class="company-head"><div><div class="logo">SEAON</div><div class="tagline">The Intelligent Choice</div></div>
       <div class="address"><strong>SEAON ADHESIVE TAPES PVT LTD</strong><br>(Manufacturer &amp; Exporter of High Performance Adhesive Tapes)<br>Office: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501<br>GSTIN/UIN: 36AAYCS5921P1ZA<br>State Name: Telangana, Code: 36<br>E-Mail: sales@seaontapes.com, info@seaontapes.com</div>
-      <div class="phone">Phone No.<br>9849840990</div></header>
+      <div class="phone">Contact No. 9849840990</div></header>
       <div class="title">DELIVERY CHALLAN</div>
       <section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(dateForPrint(data.challan_date))}</div><div><b>GST No.:</b> ${h(data.gst_number||"36AAYCS5921P1ZA")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div><div><b>Contact No.:</b> 9849840990</div></section>
-      <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Amount (INR)</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
+      <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Taxable Amount</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Taxable Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
       <div class="note"><b>Addition Product:</b> ${h(data.notes||"")}</div><div class="spacer"></div>
       <footer class="footer"><b>${h(data.transfer_details||"Stock Transfer From Factory to Warehouse")}</b><div class="gst">Our GST No.: 36AAYCS5921P1ZA</div>
       <div class="terms">1) Received the above mentioned goods in good quality &amp; accurate quantity as mentioned above.<br>2) Once material is sold &amp; delivered will not be taken back or exchanged.<br>3) Please return the copy duly signed &amp; stamped.</div>
@@ -1646,14 +1646,14 @@ function editProduct(id) {
     };
     if (dcCanSeeLive()) $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
     if (dcCanCreate()) {
-    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));const data={recipient:"SEAON ADHESIVE TAPES PVT LTD\n(Manufacturer & Exporter of High Performance Adhesive Tapes)\nOffice: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501\nState Name: Telangana, Code: 36\nE-Mail: sales@seaontapes.com, info@seaontapes.com",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"36AAYCS5921P1ZA",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
+    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));const data={recipient:"SEAON ADHESIVE TAPES PVT LTD",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"36AAYCS5921P1ZA",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
     $("#dc-print").onclick=()=>{
       const ids=[...selected.keys()]; if(!ids.length)return;
       const chosen=ids.map(id=>({id,order:liveOrders.find(o=>String(o.id)===id),quantity:qtyByOrder.get(id)})).filter(x=>x.order);
       const first=chosen[0]?.order||{};
       const dcSequenceKey="seaon_delivery_challan_sequence";const dcSequence=Math.max(1,Number(localStorage.getItem(dcSequenceKey)||1));const dcNo=String(dcSequence).padStart(3,"0");
       const m=modal("Delivery Challan Details",`<form id="dc-document-form" class="form-grid">
-        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD\n(Manufacturer & Exporter of High Performance Adhesive Tapes)\nOffice: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501\nState Name: Telangana, Code: 36\nE-Mail: sales@seaontapes.com, info@seaontapes.com")}</textarea></div>
+        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD")}</textarea></div>
         <div class="field"><label>D.C. No.</label><input name="dc_number" value="${esc(dcNo)}" required></div>
         <div class="field"><label>Date</label><input type="date" name="challan_date" value="${new Date().toISOString().slice(0,10)}" required></div>
         <div class="field"><label>GST No.</label><input name="gst_number" value="36AAYCS5921P1ZA"></div>
