@@ -1615,7 +1615,7 @@ function editProduct(id) {
       </style></head><body><div class="sheet">
       <header class="company-head"><div><div class="logo"><span class="logo-mark">S</span><span>SEAON</span></div><div class="tagline">The Intelligent Choice</div></div>
       <div class="address"><strong>SEAON ADHESIVE TAPES PVT LTD</strong><br>(Manufacturer &amp; Exporter of High Performance Adhesive Tapes)<br>Office: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501<br>GSTIN/UIN: 36AAYCS5921P1ZA<br>State Name: Telangana, Code: 36<br>E-Mail: sales@seaontapes.com, info@seaontapes.com</div>
-      <div class="phone">Phone No.<br>9849840990</div></header>
+      <div class="phone">Contact No. 9849840990</div></header>
       <div class="title">DELIVERY CHALLAN</div>
       <section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(dateForPrint(data.challan_date))}</div><div><b>GST No.:</b> ${h(data.gst_number||"36AAYCS5921P1ZA")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div><div><b>Contact No.:</b> 9849840990</div></section>
       <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Amount (INR)</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
