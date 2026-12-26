@@ -1,3 +1,33 @@
+from datetime import timedelta
+from django.utils import timezone
+from .models import Notification, NotificationRule
+
+DEFAULT_NOTIFICATION_RULES = [
+    ("order_created", "New order created", "received-orders", ["office", "factory", "sales", "production", "admin", "super-admin"]),
+    ("order_accepted", "Order accepted", "live-orders", ["office", "factory", "sales", "production", "admin", "super-admin"]),
+    ("order_rejected", "Order rejected", "rejected-orders", ["office", "factory", "sales", "admin", "super-admin"]),
+    ("order_reposted", "Order re-posted", "received-orders", ["office", "factory", "sales", "production", "admin", "super-admin"]),
+    ("order_packed", "Order packed", "delivery-challan", ["warehouse", "sales", "admin", "super-admin"]),
+    ("return_created", "Return requested", "returns", ["sales", "warehouse", "admin", "super-admin"]),
+    ("return_updated", "Return updated", "returns", ["sales", "warehouse", "admin", "super-admin"]),
+    ("stock_updated", "Stock updated", "inventory", ["warehouse", "inventory", "admin", "super-admin"]),
+]
+
+def ensure_notification_rules():
+    for event, label, section, roles in DEFAULT_NOTIFICATION_RULES:
+        NotificationRule.objects.get_or_create(event=event, defaults={"label": label, "section": section, "recipient_roles": roles})
+
+def create_event_notification(event, title, message, kind="info"):
+    """Create a notification only for configured recipient roles and section."""
+    ensure_notification_rules()
+    rule = NotificationRule.objects.filter(event=event, enabled=True).first()
+    if not rule:
+        return None
+    expires = timezone.now() + timedelta(minutes=max(1, rule.duration_minutes)) if rule.duration_minutes else None
+    return Notification.objects.create(title=title, message=message, kind=kind,
+        section=rule.section, event=event, recipient_roles=rule.recipient_roles or [], expires_at=expires,
+        tone=rule.tone, audio_file=rule.audio_file)
+
 # BUSINESS SERVICES: stock changes and other operations live here so views stay simple.
 from django.db import transaction
 from django.utils import timezone

@@ -122,11 +122,12 @@ def complete_production(job):
     if job.order_id:
         job.order.status = "packed"
         job.order.save(update_fields=["status"])
-        Notification.objects.create(title="Production completed", message=f"{job.order.order_group_code or job.order.order_number} is produced and ready to pack/dispatch.", kind="success")
+        create_event_notification("order_packed", "Order packed", f"{job.order.order_group_code or job.order.order_number} is produced and ready for Delivery Challan.", "success")
     return job, allocations
 
 
 from .models import BOMItem, InventoryBatch, WarehouseTransaction, ProductionOrder, Notification, Order
+from .notifications import create_event_notification
 
 def order_availability(product, quantity, order_type="semi-finished"):
     """Return a live availability breakdown used by the order form and create endpoint."""

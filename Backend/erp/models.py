@@ -230,15 +230,34 @@ class ReturnRecord(models.Model):
 
 
 class Notification(models.Model):
-    """Persistent in-app notification for order and stock events."""
+    """Persistent, role-routed in-app notification."""
     title = models.CharField(max_length=180)
     message = models.TextField()
     kind = models.CharField(max_length=30, default="info")
+    section = models.CharField(max_length=60, default="notifications", db_index=True)
+    event = models.CharField(max_length=60, blank=True, db_index=True)
+    recipient_roles = models.JSONField(default=list, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    tone = models.CharField(max_length=30, default="default")
+    audio_file = models.CharField(max_length=500, blank=True)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class NotificationRule(models.Model):
+    """Admin-controlled routing, lifetime and sound for a business event."""
+    event = models.CharField(max_length=60, unique=True)
+    label = models.CharField(max_length=120)
+    section = models.CharField(max_length=60)
+    recipient_roles = models.JSONField(default=list, blank=True)
+    duration_minutes = models.PositiveIntegerField(default=1440)
+    tone = models.CharField(max_length=30, default="default")
+    audio_file = models.CharField(max_length=500, blank=True)
+    enabled = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class BrandSettings(models.Model):

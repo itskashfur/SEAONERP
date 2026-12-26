@@ -15,7 +15,7 @@ from .serializers import *
 from .authentication import access_token
 from .permissions import RolePermission, user_can
 from .services import create_product,adjust_stock,receive_stock,consume_fifo,stock_health,complete_production,order_availability,consume_order_stock,create_order_workflow
-from .notifications import enqueue_order_notifications
+from .notifications import enqueue_order_notifications, create_event_notification
 from django.db import transaction
 from rest_framework.exceptions import ValidationError
 from decimal import Decimal, InvalidOperation
@@ -226,6 +226,7 @@ class InventoryViewSet(viewsets.ReadOnlyModelViewSet):
             if not delta.is_finite() or delta == 0:
                 return Response({"detail":"Enter a valid non-zero stock adjustment."},status=400)
             inv=adjust_stock(product_id,delta,str(request.data.get("note","Manual adjustment")))
+            create_event_notification("stock_updated", "Stock adjusted", f"{inv.product.name} stock changed by {delta}. Available quantity: {inv.quantity} {inv.product.unit}.", "info")
             record_audit(request,"stock.adjusted","Inventory",f"Adjusted {inv.product.name} by {delta}")
             return Response(InventorySerializer(inv).data)
         except (InvalidOperation, TypeError, ValueError) as e:
@@ -346,8 +347,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         if not vendor_emails and order.vendor_email: vendor_emails=[order.vendor_email]
         email_details=(f"CC Emails: {', '.join(vendor_emails) or 'Not Provided'}; "
                        f"Customer Email: {order.customer_email or 'Not Provided'}")
-        Notification.objects.create(title="New order received",
-            message=f"{order.order_group_code or order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}",kind="order")
+        create_event_notification("order_reposted" if repost_source else "order_created", "Order re-posted" if repost_source else "New order received",
+            f"{order.order_group_code or order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}", "order")
         record_audit(self.request,"order.created","Orders",f"Created {order.order_group_code or order.order_number}; awaiting acceptance; {email_details}")
         if order.customer_email or order.vendor_emails or order.vendor_whatsapp:
             transaction.on_commit(lambda order_id=order.pk: enqueue_order_notifications(order_id))
@@ -392,7 +393,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.save(update_fields=["inventory_linked", "received_status"])
         order.refresh_from_db()
         acceptance_mode = "with inventory" if link_inventory else "without inventory"
-        Notification.objects.create(title="Order accepted",message=f"{order.order_group_code or order.order_number} was accepted {acceptance_mode} and moved to Orders.",kind="success")
+        create_event_notification("order_accepted", "Order accepted", f"{order.order_group_code or order.order_number} was accepted {acceptance_mode} and moved to Orders.", "success")
         record_audit(request,"order.accepted","Orders",f"Accepted {order.order_group_code or order.order_number} {acceptance_mode}")
         return Response(self.get_serializer(order).data)
 
@@ -409,7 +410,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.received_status = "rejected"
         order.rejection_reason = reason
         order.save(update_fields=["status", "received_status", "rejection_reason"])
-        Notification.objects.create(title="Order rejected", message=f"{order.order_group_code or order.order_number} was rejected. Reason: {reason}", kind="warning")
+        create_event_notification("order_rejected", "Order rejected", f"{order.order_group_code or order.order_number} was rejected. Reason: {reason}", "warning")
         record_audit(request, "order.rejected", "Received Orders", f"Rejected {order.order_group_code or order.order_number}: {reason}")
         return Response(self.get_serializer(order).data)
 
@@ -468,7 +469,8 @@ class OrderViewSet(viewsets.ModelViewSet):
                 quantity=order.quantity,reference=order.order_group_code or order.order_number,notes="Order dispatched")
         order.status=new_status
         order.save(update_fields=["status"])
-        Notification.objects.create(title="Order status updated",message=f"{order.order_group_code or order.order_number} status changed to {new_status.replace('-', ' ')}.",kind="order")
+        if new_status == "packed":
+            create_event_notification("order_packed", "Order packed", f"{order.order_group_code or order.order_number} status changed to packed and is ready for Delivery Challan.", "order")
         record_audit(request,"order.status_changed","Orders",f"{order.order_group_code or order.order_number} -> {new_status}")
         return Response(self.get_serializer(order).data)
 
@@ -517,13 +519,56 @@ class BOMViewSet(viewsets.ModelViewSet):
 @api_view(["GET","PATCH"])
 def notifications(request):
     if request.method=="GET":
-        rows=Notification.objects.all()[:200]
-        return Response(NotificationSerializer(rows,many=True).data)
+        role = getattr(getattr(request.user, "profile", None), "role", "viewer")
+        rows = Notification.objects.filter(expires_at__isnull=True).order_by("-created_at") | Notification.objects.filter(expires_at__gt=timezone.now()).order_by("-created_at")
+        visible = [row for row in rows[:500] if role in (row.recipient_roles or [])][:200]
+        return Response(NotificationSerializer(visible, many=True).data)
     action_name=request.data.get("action")
-    if action_name=="read_all": Notification.objects.filter(is_read=False).update(is_read=True)
-    elif action_name=="clear_all": Notification.objects.all().delete()
-    elif request.data.get("id"): Notification.objects.filter(pk=request.data.get("id")).update(is_read=True)
+    role = getattr(getattr(request.user, "profile", None), "role", "viewer")
+    visible_ids = [row.pk for row in Notification.objects.order_by("-created_at")[:500] if role in (row.recipient_roles or [])]
+    visible = Notification.objects.filter(pk__in=visible_ids)
+    if action_name=="read_all": visible.filter(is_read=False).update(is_read=True)
+    elif action_name=="clear_all": visible.delete()
+    elif request.data.get("id"): visible.filter(pk=request.data.get("id")).update(is_read=True)
     return Response({"ok":True})
+
+@api_view(["GET", "PATCH"])
+def notification_rules(request):
+    if getattr(getattr(request.user, "profile", None), "role", "") not in ("admin", "super-admin"):
+        return Response({"detail": "Only administrators can manage notification settings."}, status=403)
+    from .notifications import ensure_notification_rules
+    ensure_notification_rules()
+    if request.method == "GET":
+        return Response(list(NotificationRule.objects.order_by("id").values()))
+    rows = request.data.get("rules", [])
+    for row in rows:
+        rule = NotificationRule.objects.filter(event=row.get("event")).first()
+        if not rule: continue
+        rule.recipient_roles = [str(x) for x in row.get("recipient_roles", []) if str(x)]
+        rule.duration_minutes = max(0, min(525600, int(row.get("duration_minutes", 1440))))
+        rule.tone = str(row.get("tone", "default"))[:30]
+        rule.enabled = bool(row.get("enabled", True))
+        rule.save()
+    return Response(list(NotificationRule.objects.order_by("id").values()))
+
+@api_view(["POST"])
+def notification_audio_upload(request):
+    if getattr(getattr(request.user, "profile", None), "role", "") not in ("admin", "super-admin"):
+        return Response({"detail": "Only administrators can upload notification audio."}, status=403)
+    uploaded = request.FILES.get("file")
+    event = str(request.data.get("event", ""))
+    rule = NotificationRule.objects.filter(event=event).first()
+    if not uploaded or not rule:
+        return Response({"detail": "Select a valid event and audio file."}, status=400)
+    if uploaded.size > 5 * 1024 * 1024 or uploaded.content_type not in ("audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "audio/x-wav"):
+        return Response({"detail": "Upload an MP3, WAV, OGG or M4A audio file up to 5 MB."}, status=400)
+    from django.core.files.storage import default_storage
+    safe_name = f"notification-audio/{event}-{secrets.token_hex(4)}-{uploaded.name.rsplit('/', 1)[-1]}"
+    saved = default_storage.save(safe_name, uploaded)
+    rule.audio_file = default_storage.url(saved)
+    rule.tone = "custom"
+    rule.save(update_fields=["audio_file", "tone", "updated_at"])
+    return Response({"event": event, "audio_file": rule.audio_file})
 
 @api_view(["GET","PATCH"])
 @permission_classes([AllowAny])
@@ -1196,11 +1241,7 @@ def returns(request, pk=None):
                 photos=request.data.get("photos", ""),
                 replacement_mode=request.data.get("replacement_mode", "replacement"),
             )
-            Notification.objects.create(
-                title="Return requested",
-                message=f"Return #{item.id} was opened for {order.order_group_code or order.order_number} ({return_quantity} {order.product.unit}).",
-                kind="warning",
-            )
+            create_event_notification("return_created", "Return requested", f"Return #{item.id} was opened for {order.order_group_code or order.order_number} ({return_quantity} {order.product.unit}).", "warning")
             record_audit(request, "return.created", "Returns", f"Created return for {order.order_group_code or order.order_number}")
             return Response(ReturnSerializer(item).data, status=201)
         except Order.DoesNotExist:
@@ -1250,11 +1291,7 @@ def returns(request, pk=None):
         item.save()
 
     if previous_status != item.status:
-        Notification.objects.create(
-            title="Return status updated",
-            message=f"Return #{item.id} for {item.order.order_group_code or item.order.order_number} is now {item.get_status_display()}.",
-            kind="info",
-        )
+        create_event_notification("return_updated", "Return status updated", f"Return #{item.id} for {item.order.order_group_code or item.order.order_number} is now {item.get_status_display()}.", "info")
     record_audit(request, "return.updated", "Returns", f"Updated return #{item.id} to {item.status}")
     return Response(ReturnSerializer(item).data)
 
