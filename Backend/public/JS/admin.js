@@ -34,6 +34,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       if(section==="users"){state.users=await adminAPI.users();state.roles=await adminAPI.roles();return users();}
       if(section==="roles"){[state.roles,state.permissions]=await Promise.all([adminAPI.roles(),adminAPI.permissions()]);return roles();}
       if(section==="branding")return branding(await adminAPI.branding());
+      if(section==="notifications"){[state.roles, state.permissions] = await Promise.all([adminAPI.roles(), adminAPI.permissions()]);return notificationSettings(await adminAPI.notificationRules());}
       if(section==="stock")return stock(await adminAPI.stock());
       if(section==="audit")return audit(await adminAPI.audit());
     }catch(e){page.innerHTML=`<div class="card"><div class="error-box">${esc(e.message)}</div></div>`}
@@ -62,6 +63,21 @@ document.addEventListener("DOMContentLoaded", async()=>{
     const updatePreview=()=>{const text=form.elements.logo_text.value.trim().slice(0,5)||"S",color=form.elements.logo_color.value,shape=form.elements.logo_style.value;const mark=page.querySelector("#logoPreview");mark.textContent=text;mark.style.background=color;mark.style.borderRadius=shape==="circle"?"50%":shape==="square"?"4px":"12px";page.querySelector("#brandPreviewName").textContent=form.elements.company_name.value||"SEAON";page.querySelector("#brandPreviewTagline").textContent=form.elements.tagline.value||""};
     form.addEventListener("input",updatePreview);form.addEventListener("change",updatePreview);
     form.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));d.logo_text=d.logo_text.trim().slice(0,5)||"S";try{await adminAPI.saveBranding(d);toast("Branding saved. The logo and company identity are now updated.");applyAdminBranding(await adminAPI.branding());load("branding")}catch(ex){toast(ex.message,"error")}};
+  }
+
+
+  async function notificationSettings(rules){
+    const roleChoices=[...new Set(["office","factory", ...state.roles.map(role=>role.name)])];
+    page.innerHTML=`<div class="section-head"><div><h2>Notification settings</h2><p class="muted">Control who receives each event, how long it remains active and which sound plays.</p></div></div>
+      <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Event</th><th>Recipients</th><th>Duration</th><th>Tone / Audio</th><th>Enabled</th></tr></thead><tbody>
+      ${rules.map(r=>`<tr data-rule="${esc(r.event)}"><td><strong>${esc(r.label)}</strong><div class="muted">${esc(r.section)}</div></td>
+      <td><div style="display:grid;grid-template-columns:repeat(2,minmax(90px,1fr));gap:5px">${roleChoices.map(role=>`<label style="font-size:12px"><input type="checkbox" data-role="${role}" ${r.recipient_roles.includes(role)?"checked":""}> ${role}</label>`).join("")}</div></td>
+      <td><input type="number" min="0" max="525600" data-duration value="${Number(r.duration_minutes||0)}" style="width:100px"><small class="muted"> minutes (0 = no expiry)</small></td>
+      <td><select data-tone><option value="default" ${r.tone==="default"?"selected":""}>Default</option><option value="soft" ${r.tone==="soft"?"selected":""}>Soft</option><option value="alert" ${r.tone==="alert"?"selected":""}>Alert</option><option value="silent" ${r.tone==="silent"?"selected":""}>Silent</option><option value="custom" ${r.tone==="custom"?"selected":""}>Custom audio</option></select>
+      <input type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" data-audio style="display:block;max-width:190px;margin-top:6px"><small class="muted">${r.audio_file?"Custom audio uploaded":"MP3/WAV/OGG/M4A, max 5 MB"}</small></td>
+      <td><input type="checkbox" data-enabled ${r.enabled?"checked":""}></td></tr>`).join("")}</tbody></table></div><div style="padding:16px"><button class="btn primary" id="saveNotificationRules">Save Notification Settings</button></div></div>`;
+    page.querySelectorAll("[data-audio]").forEach(input=>input.onchange=async()=>{const file=input.files?.[0];if(!file)return;const event=input.closest("tr").dataset.rule;try{await adminAPI.uploadNotificationAudio(event,file);toast("Notification audio uploaded.");}catch(e){toast(e.message,"error");input.value=""}});
+    page.querySelector("#saveNotificationRules").onclick=async()=>{const data=[...page.querySelectorAll("tr[data-rule]")].map(row=>({event:row.dataset.rule,recipient_roles:[...row.querySelectorAll("[data-role]:checked")].map(x=>x.dataset.role),duration_minutes:Number(row.querySelector("[data-duration]").value||0),tone:row.querySelector("[data-tone]").value,enabled:row.querySelector("[data-enabled]").checked}));try{await adminAPI.saveNotificationRules(data);toast("Notification settings saved.");load("notifications")}catch(e){toast(e.message,"error")}};
   }
 
   function users(){
@@ -536,6 +552,9 @@ document.addEventListener("DOMContentLoaded", async()=>{
     updateRole:(id,d)=>API.request(`/admin/roles/${id}/`,{method:"PATCH",body:JSON.stringify(d)}),
     stock:()=>API.request("/admin/stock/"),audit:()=>API.request("/admin/audit/"),
     reimport:()=>API.request("/admin/reimport/",{method:"POST"}),
+    notificationRules:()=>API.request("/admin/notification-rules/"),
+    saveNotificationRules:rules=>API.request("/admin/notification-rules/",{method:"PATCH",body:JSON.stringify({rules})}),
+    uploadNotificationAudio:(event,file)=>API.upload("/admin/notification-audio/",file,{event}),
     branding:()=>API.branding.get(),
     saveBranding:d=>API.branding.save(d)
   };
