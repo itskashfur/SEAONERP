@@ -2372,6 +2372,35 @@ function select(label, name, values = []) {
 
   // Open the first module this user is allowed to access.
   if (state.page) loadPage(state.page);
+
+  // Lightweight cross-user live refresh: only reload the active screen when a new,
+  // role-visible notification arrives. No Delivery Challan rendering code is changed.
+  let notificationCursor = 0;
+  let notificationPollBusy = false;
+  setInterval(async () => {
+    if (notificationPollBusy || !Auth.isAuthenticated() || document.hidden) return;
+    notificationPollBusy = true;
+    try {
+      const rows = await API.notifications.list();
+      const newest = rows.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0);
+      if (notificationCursor && newest > notificationCursor) {
+        const fresh = rows.filter(item => Number(item.id) > notificationCursor);
+        const latest = fresh[0];
+        if (latest && latest.tone !== "silent") {
+          if (latest.tone === "custom" && latest.audio_file) {
+            const audio = new Audio(latest.audio_file); audio.play().catch(() => {});
+          } else {
+            try { const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (AudioContextClass) { const ctx = new AudioContextClass(); const oscillator = ctx.createOscillator(); const gain = ctx.createGain(); oscillator.type = latest.tone === "alert" ? "square" : "sine"; oscillator.frequency.value = latest.tone === "alert" ? 880 : latest.tone === "soft" ? 440 : 660; gain.gain.value = 0.045; oscillator.connect(gain); gain.connect(ctx.destination); oscillator.start(); oscillator.stop(ctx.currentTime + 0.16); oscillator.onended = () => ctx.close(); } } catch (_) {}
+          }
+        }
+        if (state.page) await loadPage(state.page);
+      }
+      notificationCursor = Math.max(notificationCursor, newest);
+      const nav = document.querySelector('[data-page="notifications"]');
+      if (nav) { const unread = rows.filter(item => !item.is_read).length; let badge = nav.querySelector('.notification-count'); if (!badge) { badge = document.createElement('span'); badge.className = 'notification-count'; nav.appendChild(badge); } badge.textContent = unread ? String(unread) : ''; badge.style.display = unread ? 'inline-flex' : 'none'; }
+    } catch (_) { /* A transient poll failure must not interrupt normal screen use. */ }
+    finally { notificationPollBusy = false; }
+  }, 5000);
 });
 
 
