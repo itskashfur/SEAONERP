@@ -4208,39 +4208,35 @@ body:has(#adminNav) .sidebar-bottom {
   color: #64748b;
   font-size: 12px;
 }
- .order-list-section .live-order-actions { min-width: 265px; vertical-align: middle; }
-.order-list-section .live-order-action-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 245px;
+ .order-list-section .live-order-actions { min-width: 190px; vertical-align: middle; }
+.order-list-section .live-order-action-select {
+  width: 100%;
+  min-width: 176px;
+  min-height: 40px;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background-color: #fff;
+  color: #1f2937;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
 }
-.order-list-section .live-order-action-btn {
-  min-height: 31px;
-  padding: 6px 9px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.2;
-  white-space: nowrap;
-  transition: transform .16s ease, box-shadow .16s ease, background-color .16s ease;
-}
-.order-list-section .live-order-action-btn:not(:disabled):hover {
-  transform: translateY(-1px);
-  box-shadow: 0 3px 9px rgba(15, 23, 42, .12);
-}
-.order-list-section .live-order-action-btn:disabled {
-  opacity: .42;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-.order-list-section .live-order-action-btn[data-order-action="dispatch"] {
-  background: #2563eb;
+.order-list-section .live-order-action-select:hover:not(:disabled) {
   border-color: #2563eb;
-  color: #fff;
+  background-color: #f8fbff;
 }
-.order-list-section .live-order-action-complete { color: #94a3b8; }
+.order-list-section .live-order-action-select:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .14);
+}
+.order-list-section .live-order-action-select:disabled { opacity: .65; cursor: wait; }
+.order-list-section .live-order-action-select option { padding: 9px 12px; color: #1f2937; background: #fff; }
+.order-list-section .live-order-action-select option:hover,
+.order-list-section .live-order-action-select option:checked { color: #fff; background: #2563eb; }
 .order-list-section > .table-wrap { margin: 0 18px 18px; }
 @media (max-width: 640px) {
   .order-list-section > .order-list-tabs { padding: 12px 10px 0; }
