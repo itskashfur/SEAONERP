@@ -1144,7 +1144,6 @@ function editProduct(id) {
             <option value="new-order">New Order</option>
             <option value="in-production">In Production</option>
             <option value="packed">Packed</option>
-            <option value="dispatched">Dispatched</option>
           </select>` : ""}
         </div>
         <div class="table-wrap">
@@ -1164,7 +1163,9 @@ function editProduct(id) {
       const query = (searchInput?.value || "").trim().toLowerCase();
       const status = $("#orderStatus")?.value || "";
       const rows = state.orders.filter(order => {
-        const isDelivered = String(order.status || "").toLowerCase() === "delivered";
+        // A dispatched order is considered completed for this workflow and
+        // moves out of Live Orders into the Delivered Orders view.
+        const isDelivered = ["dispatched", "delivered"].includes(String(order.status || "").toLowerCase());
         const isRejected = String(order.status || "").toLowerCase() === "rejected" ||
           String(order.received_status || "").toLowerCase() === "rejected";
         const isPendingAcceptance = String(order.status || "").toLowerCase() === "pending-acceptance";
@@ -1221,8 +1222,15 @@ function editProduct(id) {
           select.disabled = true;
           try {
             await API.orders.transition(select.dataset.transition, nextStatus);
-            toast(nextStatus === "delivered" ? "Order delivered successfully." : `Order status updated to ${nextStatus.replaceAll("-", " ")}.`);
-            loadPage("order-list");
+            if (nextStatus === "dispatched") {
+              toast("Order dispatched successfully and moved to Delivered Orders.");
+              state.orders = await API.orders.list();
+              renderOrderList("delivered");
+            } else {
+              toast(`Order status updated to ${nextStatus.replaceAll("-", " ")}.`);
+              state.orders = await API.orders.list();
+              renderOrderList("live");
+            }
           } catch (error) {
             toast(error.message, "error");
             select.disabled = false;
