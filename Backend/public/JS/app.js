@@ -4,7 +4,6 @@
   Each section is a small screen:
     dashboard -> inventory -> orders -> production -> BOM -> warehouse
     -> returns -> FIFO -> reports -> alerts.
-
   It uses the API functions in api.js and never talks to SQLite directly.
 */
 document.addEventListener("DOMContentLoaded", async()=>{
