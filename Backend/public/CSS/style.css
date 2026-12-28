@@ -4059,23 +4059,100 @@ body:has(#adminNav) .sidebar-bottom {
 @media(max-width:760px){.notification-settings-grid{grid-template-columns:1fr}.notification-rule-fields{grid-template-columns:1fr}.notification-priority-grid{grid-template-columns:1fr}.notification-preference-controls{align-items:flex-start;flex-direction:column}}
 
 
-/* Inventory product identity fields use the same control sizing as Unit. */
-.modal.inventory-product-modal .inventory-identity-field input,
-.modal.inventory-product-modal .inventory-identity-field select {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid var(--gray-300, #d1d5db);
-  border-radius: 10px;
-  background: #fff;
-  color: var(--gray-900, #111827);
-  font: inherit;
-  box-sizing: border-box;
+/* Item Name and Type use the same control treatment as the Unit select. */
+.modal.inventory-product-modal .inventory-identity-field {
+  min-width: 0;
 }
-.modal.inventory-product-modal .inventory-identity-field input:focus,
-.modal.inventory-product-modal .inventory-identity-field select:focus {
+.modal.inventory-product-modal .inventory-identity-field label {
+  display: block;
+  margin-bottom: 7px;
+  color: #172033;
+  font-size: 12px;
+  font-weight: 650;
+}
+.modal.inventory-product-modal .inventory-combobox {
+  position: relative;
+  width: 100%;
+}
+.modal.inventory-product-modal .inventory-combobox input {
+  display: block;
+  width: 100%;
+  min-height: 43px;
+  padding: 10px 42px 10px 12px;
+  border: 1px solid #d5deeb;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #172033;
+  font: inherit;
   outline: none;
-  border-color: var(--primary, #2563eb);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+  box-sizing: border-box;
+  transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease;
+}
+.modal.inventory-product-modal .inventory-combobox input:hover {
+  border-color: #b9c8dc;
+}
+.modal.inventory-product-modal .inventory-combobox input:focus {
+  border-color: #2563eb;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .10);
+}
+.modal.inventory-product-modal .inventory-combobox-toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 40px;
+  height: calc(100% - 2px);
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 0 8px 8px 0;
+  background: transparent;
+  color: #172033;
+  font-size: 17px;
+  cursor: pointer;
+}
+.modal.inventory-product-modal .inventory-combobox-toggle:hover {
+  background: #edf2f8;
+}
+.modal.inventory-product-modal .inventory-combobox-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 3px 0;
+  border: 1px solid #9ca3af;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 5px 14px rgba(15, 23, 42, .16);
+}
+.modal.inventory-product-modal .inventory-combobox-menu[hidden] {
+  display: none;
+}
+.modal.inventory-product-modal .inventory-combobox-option {
+  display: block;
+  width: 100%;
+  min-height: 29px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  color: #172033;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.modal.inventory-product-modal .inventory-combobox-option:hover,
+.modal.inventory-product-modal .inventory-combobox-option.is-active,
+.modal.inventory-product-modal .inventory-combobox-option.is-selected {
+  background: #2167cf;
+  color: #fff;
+}
+.modal.inventory-product-modal .inventory-combobox-empty {
+  padding: 9px 11px;
+  color: #64748b;
+  font-size: 12px;
 }
 .admin-user-notification-preferences { margin: 0 0 16px; }
