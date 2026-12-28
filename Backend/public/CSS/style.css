@@ -4059,45 +4059,23 @@ body:has(#adminNav) .sidebar-bottom {
 @media(max-width:760px){.notification-settings-grid{grid-template-columns:1fr}.notification-rule-fields{grid-template-columns:1fr}.notification-priority-grid{grid-template-columns:1fr}.notification-preference-controls{align-items:flex-start;flex-direction:column}}
 
 
-/* Highlight the two key product identity fields in Add Product and Edit Product. */
-.modal.inventory-product-modal .inventory-identity-field {
-  padding: 12px;
-  border: 1px solid #bfdbfe;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #eff6ff 0%, #f8fbff 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
-  transition: border-color .18s ease, box-shadow .18s ease;
-}
-.modal.inventory-product-modal .inventory-identity-field:focus-within {
-  border-color: #60a5fa;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .10);
-}
-.modal.inventory-product-modal .inventory-identity-field label {
-  color: #1e40af;
-  font-weight: 700;
-}
+/* Inventory product identity fields use the same control sizing as Unit. */
 .modal.inventory-product-modal .inventory-identity-field input,
 .modal.inventory-product-modal .inventory-identity-field select {
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--gray-300, #d1d5db);
   border-radius: 10px;
   background: #fff;
   color: var(--gray-900, #111827);
   font: inherit;
   box-sizing: border-box;
-  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
-}
-.modal.inventory-product-modal .inventory-identity-field input:hover,
-.modal.inventory-product-modal .inventory-identity-field select:hover {
-  border-color: #93c5fd;
 }
 .modal.inventory-product-modal .inventory-identity-field input:focus,
 .modal.inventory-product-modal .inventory-identity-field select:focus {
   outline: none;
-  border-color: #2563eb;
-  background: #fff;
+  border-color: var(--primary, #2563eb);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
 }
 .admin-user-notification-preferences { margin: 0 0 16px; }
