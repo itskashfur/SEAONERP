@@ -566,29 +566,145 @@ function updateInventorySummary() {
     }
   }
 
+function initInventoryProductDropdowns(form) {
+  if (!form) return;
+
+  const uniqueValues = values => [...new Set(values
+    .map(value => String(value || "").trim())
+    .filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+  const optionsByField = {
+    name: uniqueValues((state.products || []).map(item => item.name || item.product_name)),
+    product_type: uniqueValues([
+      "raw-material", "finished", "component",
+      ...(state.products || []).map(item => item.product_type)
+    ])
+  };
+
+  form.querySelectorAll("[data-inventory-combobox]").forEach(wrapper => {
+    const input = wrapper.querySelector("input");
+    const menu = wrapper.querySelector(".inventory-combobox-menu");
+    const toggle = wrapper.querySelector(".inventory-combobox-toggle");
+    if (!input || !menu || !toggle) return;
+
+    const values = optionsByField[input.name] || [];
+    let activeIndex = -1;
+
+    const closeMenu = () => {
+      menu.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      activeIndex = -1;
+    };
+
+    const chooseValue = value => {
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      closeMenu();
+    };
+
+    const renderMenu = (showAll = false) => {
+      const query = input.value.trim().toLowerCase();
+      const matches = values.filter(value => showAll || !query || value.toLowerCase().includes(query));
+      menu.innerHTML = matches.length
+        ? matches.map((value, index) => `<button type="button" class="inventory-combobox-option${value === input.value ? " is-selected" : ""}" role="option" aria-selected="${value === input.value}" data-option-index="${index}">${esc(value)}</button>`).join("")
+        : '<div class="inventory-combobox-empty">No matching saved values. You can enter a new value.</div>';
+      menu.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      activeIndex = -1;
+    };
+
+    input.addEventListener("focus", () => renderMenu(false));
+    input.addEventListener("input", () => renderMenu(false));
+    toggle.addEventListener("click", () => {
+      if (menu.hidden) {
+        input.focus();
+        renderMenu(true);
+      } else {
+        closeMenu();
+      }
+    });
+
+    menu.addEventListener("mousedown", event => {
+      const option = event.target.closest("[data-option-index]");
+      if (!option) return;
+      event.preventDefault();
+      chooseValue(option.textContent.trim());
+    });
+
+    input.addEventListener("keydown", event => {
+      const options = [...menu.querySelectorAll(".inventory-combobox-option")];
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (menu.hidden) renderMenu(true);
+        const currentOptions = [...menu.querySelectorAll(".inventory-combobox-option")];
+        if (currentOptions.length) {
+          activeIndex = Math.min(activeIndex + 1, currentOptions.length - 1);
+          currentOptions.forEach((option, index) => option.classList.toggle("is-active", index === activeIndex));
+          currentOptions[activeIndex].scrollIntoView({ block: "nearest" });
+        }
+      } else if (event.key === "ArrowUp" && options.length) {
+        event.preventDefault();
+        activeIndex = Math.max(activeIndex - 1, 0);
+        options.forEach((option, index) => option.classList.toggle("is-active", index === activeIndex));
+        options[activeIndex].scrollIntoView({ block: "nearest" });
+      } else if (event.key === "Enter" && !menu.hidden && activeIndex >= 0) {
+        event.preventDefault();
+        const option = menu.querySelectorAll(".inventory-combobox-option")[activeIndex];
+        if (option) chooseValue(option.textContent.trim());
+      } else if (event.key === "Escape") {
+        closeMenu();
+      }
+    });
+
+    document.addEventListener("mousedown", event => {
+      if (!wrapper.contains(event.target)) closeMenu();
+    });
+  });
+
+}
+
 function productFormMarkup(product = {}) {
   return `
     <form id="productForm" class="form-grid product-modal-form">
 
       <div class="field inventory-identity-field">
-        <label>Item Name</label>
-        <input
-          type="text"
-          name="name"
-          placeholder="Enter item name"
-          value="${esc(product.name || "")}"
-          required
-        >
+        <label for="inventoryProductName">Item Name</label>
+        <div class="inventory-combobox" data-inventory-combobox>
+          <input
+            id="inventoryProductName"
+            type="text"
+            name="name"
+            placeholder="Select or enter item name"
+            value="${esc(product.name || "")}"
+            autocomplete="off"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            required
+          >
+          <button class="inventory-combobox-toggle" type="button" aria-label="Show item names" tabindex="-1"><span aria-hidden="true">▾</span></button>
+          <div class="inventory-combobox-menu" role="listbox" hidden></div>
+        </div>
       </div>
 
       <input type="hidden" name="sku" value="${esc(product.sku || "")}">
 
       <div class="field inventory-identity-field">
-        <label>Type</label>
-        <input type="text" name="product_type" list="inventoryProductTypes" placeholder="Select or enter product type" value="${esc(product.product_type || "")}" required>
-        <datalist id="inventoryProductTypes">
-          ${[...new Set(["raw-material","finished","component",...(state.products||[]).map(item=>item.product_type)])].filter(Boolean).map(type=>`<option value="${esc(type)}"></option>`).join("")}
-        </datalist>
+        <label for="inventoryProductType">Type</label>
+        <div class="inventory-combobox" data-inventory-combobox>
+          <input
+            id="inventoryProductType"
+            type="text"
+            name="product_type"
+            placeholder="Select or enter product type"
+            value="${esc(product.product_type || "")}"
+            autocomplete="off"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            required
+          >
+          <button class="inventory-combobox-toggle" type="button" aria-label="Show product types" tabindex="-1"><span aria-hidden="true">▾</span></button>
+          <div class="inventory-combobox-menu" role="listbox" hidden></div>
+        </div>
       </div>
 
       <div class="field">
@@ -676,6 +792,7 @@ function addProduct() {
   m.querySelector(".modal")?.classList.add("inventory-product-modal");
   m.querySelector("#importProductsFromModal")?.addEventListener("click",()=>chooseInventoryFile("products"));
   const form = m.querySelector("#productForm");
+  initInventoryProductDropdowns(form);
 
   form.onsubmit = async e => {
     e.preventDefault();
@@ -733,6 +850,7 @@ function editProduct(id) {
   const m = modal("Edit Product", productFormMarkup(item));
   m.querySelector(".modal")?.classList.add("inventory-product-modal");
   const form = m.querySelector("#productForm");
+  initInventoryProductDropdowns(form);
 
   // Product edit permission does not silently grant stock-adjustment access.
   if (form.elements.quantity && !inventoryCan("inventory.adjust")) {
