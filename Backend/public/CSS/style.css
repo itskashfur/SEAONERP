@@ -4295,3 +4295,82 @@ body:has(#adminNav) .sidebar-bottom {
 @media(max-width:1000px){.admin-users-hero-art{right:2%;opacity:.65}.admin-users-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-user-toolbar{flex-wrap:wrap}.admin-user-search{flex-basis:100%}}
 @media(max-width:680px){.admin-users-hero{min-height:205px;padding:22px 19px}.admin-users-hero-art{right:-65px;opacity:.23;transform:scale(.8)}.admin-users-hero-copy{max-width:100%}.admin-users-hero h2{font-size:26px}.admin-users-hero-meta{gap:6px}.admin-users-hero-meta span{font-size:9px}.admin-users-stats{gap:9px}.admin-user-stat{min-height:94px;padding:12px;gap:8px}.admin-user-stat-icon{width:33px;height:33px;border-radius:10px;font-size:15px}.admin-user-stat strong{font-size:22px}.admin-user-create-card,.admin-user-directory-card{padding:15px}.admin-user-card-heading{align-items:flex-start}.admin-secure-label{display:none}.admin-user-create-form{grid-template-columns:1fr}.admin-user-form-footer{align-items:stretch;flex-direction:column}.admin-create-user-btn{width:100%}.admin-user-toolbar{align-items:stretch}.admin-user-filter{justify-content:space-between;flex:1}.admin-user-filter select{flex:1;min-width:0}.admin-user-reset{align-self:flex-end}.admin-user-directory-head{align-items:flex-start}.admin-user-table-foot{flex-direction:column}.admin-user-search kbd{display:none}}
 @media(prefers-reduced-motion:reduce){.admin-users-hero,.admin-user-stat,.admin-user-create-card,.admin-user-directory-card,.admin-users-eyebrow i,.admin-users-orbit,.admin-users-art-core{animation:none!important;transition:none!important}}
+
+/* ==========================================================
+   SEAON ADMIN — ROLES & PERMISSIONS EXPERIENCE
+   Premium access-control workspace, scoped to the roles view.
+========================================================== */
+.admin-roles-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  min-height: 190px;
+  margin: 0 0 18px;
+  padding: 26px 30px;
+  overflow: hidden;
+  border: 1px solid rgba(147, 181, 255, .38);
+  border-radius: 20px;
+  color: #fff;
+  background: radial-gradient(circle at 82% 18%, rgba(120, 166, 255, .42), transparent 25%), linear-gradient(118deg, #102d68 0%, #1749a7 54%, #2868e8 100%);
+  box-shadow: 0 14px 34px rgba(27, 78, 166, .16);
+  animation: adminRolesRise .55s ease both;
+}
+.admin-roles-hero::before,
+.admin-roles-hero::after {
+  position: absolute;
+  content: "";
+  pointer-events: none;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 50%;
+}
+.admin-roles-hero::before { width: 300px; height: 300px; right: 8%; top: -185px; }
+.admin-roles-hero::after { width: 220px; height: 220px; right: 12%; bottom: -165px; }
+.admin-roles-hero-copy { position: relative; z-index: 1; max-width: 680px; }
+.admin-roles-eyebrow,
+.admin-roles-section-kicker { display: inline-block; margin-bottom: 8px; color: #bfdbfe; font-size: 10px; font-weight: 800; letter-spacing: .16em; }
+.admin-roles-hero h2 { margin: 0 0 8px; color: #fff; font-size: clamp(24px, 3vw, 32px); line-height: 1.15; letter-spacing: -.035em; }
+.admin-roles-hero p { max-width: 590px; margin: 0; color: rgba(239,246,255,.83); font-size: 13px; line-height: 1.65; }
+.admin-roles-hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 17px; margin-top: 19px; }
+.admin-roles-hero-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid rgba(255,255,255,.3); border-radius: 10px; color: #143b83; background: #fff; font-size: 12px; font-weight: 750; text-decoration: none; transition: transform .2s ease, box-shadow .2s ease; }
+.admin-roles-hero-link:hover { transform: translateY(-2px); box-shadow: 0 7px 18px rgba(0,0,0,.18); }
+.admin-roles-hero-actions > span { display: inline-flex; align-items: center; gap: 7px; color: rgba(239,246,255,.82); font-size: 11px; }
+.admin-roles-hero-actions i { width: 7px; height: 7px; border-radius: 50%; background: #6ee7b7; box-shadow: 0 0 0 4px rgba(110,231,183,.15); }
+.admin-roles-hero-art { position: relative; flex: 0 0 220px; height: 150px; }
+.admin-roles-orbit { position: absolute; left: 50%; top: 50%; border: 1px solid rgba(255,255,255,.24); border-radius: 50%; transform: translate(-50%,-50%); }
+.admin-roles-orbit.orbit-one { width: 145px; height: 145px; animation: adminRolesOrbit 18s linear infinite; }
+.admin-roles-orbit.orbit-two { width: 105px; height: 105px; border-style: dashed; animation: adminRolesOrbit 13s linear infinite reverse; }
+.admin-roles-shield { position: absolute; left: 50%; top: 50%; display: grid; place-content: center; width: 72px; height: 82px; border: 1px solid rgba(255,255,255,.55); border-radius: 20px 20px 25px 25px; color: #fff; background: linear-gradient(145deg, rgba(255,255,255,.27), rgba(255,255,255,.08)); box-shadow: 0 12px 28px rgba(0,0,0,.16), inset 0 1px rgba(255,255,255,.35); font-size: 34px; text-align: center; transform: translate(-50%,-50%); animation: adminRolesFloat 4s ease-in-out infinite; backdrop-filter: blur(8px); }
+.admin-roles-shield small { margin-top: -2px; font-size: 7px; font-weight: 800; letter-spacing: .14em; }
+.admin-roles-float { position: absolute; padding: 6px 9px; border: 1px solid rgba(255,255,255,.22); border-radius: 8px; color: #eff6ff; background: rgba(10,35,83,.4); font-size: 9px; font-weight: 750; box-shadow: 0 6px 16px rgba(0,0,0,.12); backdrop-filter: blur(8px); }
+.admin-roles-float.float-one { top: 13px; right: 0; animation: adminRolesFloat 3.5s ease-in-out infinite; }
+.admin-roles-float.float-two { left: 0; bottom: 14px; animation: adminRolesFloat 4.2s ease-in-out infinite reverse; }
+.admin-roles-overview { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin-bottom: 20px; }
+.admin-roles-stat { display: flex; align-items: center; gap: 13px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 5px 16px rgba(15,23,42,.035); transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; animation: adminRolesRise .55s ease both; }
+.admin-roles-stat:nth-child(2) { animation-delay: .06s; }.admin-roles-stat:nth-child(3) { animation-delay: .12s; }.admin-roles-stat:nth-child(4) { animation-delay: .18s; }
+.admin-roles-stat:hover { transform: translateY(-3px); border-color: #c7d8ff; box-shadow: 0 12px 25px rgba(37,99,235,.09); }
+.admin-roles-stat-icon { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; border-radius: 12px; font-size: 19px; font-weight: 800; }
+.admin-roles-stat-icon.blue { color: #2563eb; background: #eaf1ff; }.admin-roles-stat-icon.violet { color: #7c3aed; background: #f1eaff; }.admin-roles-stat-icon.teal { color: #0f9488; background: #e5faf6; }.admin-roles-stat-icon.amber { color: #b7791f; background: #fff5dc; }
+.admin-roles-stat > div { display: grid; gap: 2px; min-width: 0; }.admin-roles-stat small { color: var(--muted); font-size: 11px; }.admin-roles-stat strong { color: var(--text); font-size: 25px; line-height: 1.2; letter-spacing: -.035em; }.admin-roles-stat em { overflow: hidden; color: var(--muted); font-size: 10px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.admin-roles-section-head { margin: 4px 0 12px; }.admin-roles-section-head h2 { margin-bottom: 4px; }
+.role-create-card, .role-list-card { border: 1px solid #e5eaf2; border-radius: 16px; box-shadow: 0 8px 25px rgba(15,23,42,.045); }
+.role-create-card { padding: 21px; }
+.role-form-heading { align-items: center; padding-bottom: 15px; border-bottom: 1px solid #edf0f5; }
+.role-form-heading h3 { margin: 0 0 4px; color: var(--text); font-size: 18px; letter-spacing: -.02em; }.role-form-heading p { font-size: 12px; }
+.admin-roles-section-kicker { margin-bottom: 5px; color: #3268d8; font-size: 9px; }
+.admin-roles-step-chip { padding: 7px 10px; border: 1px solid #dbe7ff; border-radius: 999px; color: #2457b5; background: #f1f6ff; font-size: 9px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
+.role-create-fields { gap: 16px; margin-top: 16px; }.role-create-fields input { min-height: 43px; border-radius: 10px; background: #fbfcff; transition: border-color .2s ease, box-shadow .2s ease, background .2s ease; }.role-create-fields input:focus { border-color: #7da5ff; background: #fff; box-shadow: 0 0 0 4px rgba(37,99,235,.09); }
+.role-permissions-field { margin-top: 17px; }.role-permissions-heading { align-items: flex-start; }.role-permissions-heading label { color: var(--text); font-size: 13px; }.role-permissions-heading small { max-width: 600px; line-height: 1.5; }
+.admin-roles-permission-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }.admin-roles-text-btn { padding: 5px 8px; border: 0; border-radius: 7px; color: #245bc1; background: #f0f5ff; font-size: 10px; font-weight: 700; cursor: pointer; transition: background .2s ease; }.admin-roles-text-btn:hover { background: #e0eaff; }
+.role-permission-dropdowns { gap: 10px; }.role-permission-dropdown { border-color: #e5eaf2; border-radius: 11px; transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease; }.role-permission-dropdown:hover { border-color: #c7d7fa; }.role-permission-dropdown[open] { border-color: #91b2fa; background: #fbfdff; box-shadow: 0 8px 20px rgba(37,99,235,.075); }.role-permission-dropdown > summary { min-height: 49px; padding: 10px 13px; }.role-permission-dropdown > summary:focus-visible { outline: 3px solid rgba(37,99,235,.2); outline-offset: -3px; }.role-permission-module { font-size: 12px; }.role-permission-count { padding: 5px 9px; font-size: 10px; }.role-permission-options { background: #fff; }.role-permission-option { padding: 10px 4px; border-radius: 7px; transition: background .15s ease; }.role-permission-option:hover { background: #f4f7ff; }.role-permission-option strong { font-size: 12px; }.role-permission-option small { font-size: 10px; }
+.role-create-footer { padding-top: 14px; border-top: 1px solid #edf0f5; }.role-create-footer .btn { min-width: 145px; min-height: 40px; border-radius: 10px; box-shadow: 0 5px 12px rgba(37,99,235,.16); transition: transform .2s ease, box-shadow .2s ease; }.role-create-footer .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(37,99,235,.23); }
+.role-list-card { margin-top: 18px; padding: 20px; }.role-list-heading { align-items: center; margin-bottom: 14px; }.role-list-heading h3 { font-size: 18px; }.role-list-heading p { font-size: 12px; }.admin-roles-list-total { display: inline-flex; align-items: baseline; gap: 5px; padding: 7px 11px; border: 1px solid #dce7ff; border-radius: 9px; color: #2457b5; background: #f3f7ff; font-size: 17px; font-weight: 800; }.admin-roles-list-total small { color: #64748b; font-size: 10px; font-weight: 600; }
+.admin-roles-list-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 0 0 13px; padding: 11px; border: 1px solid #edf0f5; border-radius: 11px; background: #fafbfe; }.admin-roles-search { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; min-width: 180px; height: 38px; padding: 0 10px; border: 1px solid #e0e6ef; border-radius: 9px; background: #fff; color: #7b8798; }.admin-roles-search:focus-within { border-color: #8eaff5; box-shadow: 0 0 0 3px rgba(37,99,235,.08); }.admin-roles-search > span { font-size: 19px; }.admin-roles-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: var(--text); background: transparent; font-size: 12px; }.admin-roles-filter { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 10px; font-weight: 700; }.admin-roles-filter select { min-width: 135px; height: 38px; padding: 0 10px; border: 1px solid #e0e6ef; border-radius: 9px; color: var(--text); background: #fff; font-size: 11px; }.admin-roles-reset { height: 36px; padding: 0 11px; border: 1px solid #dfe5ee; border-radius: 9px; color: #526174; background: #fff; font-size: 10px; font-weight: 700; cursor: pointer; }.admin-roles-reset:hover { border-color: #a9c1f5; color: #2457b5; background: #f5f8ff; }
+.admin-roles-table { min-width: 760px; }.admin-roles-table th { padding: 12px 13px; color: #64748b; background: #f7f9fc; font-size: 9px; font-weight: 800; letter-spacing: .07em; }.admin-roles-table td { padding: 12px 13px; border-bottom: 1px solid #edf0f4; font-size: 11px; }.admin-roles-table tbody tr { transition: background .16s ease; }.admin-roles-table tbody tr:hover { background: #f8fbff; }.admin-roles-table tbody tr[hidden] { display: none; }.admin-role-name-cell { display: flex; align-items: center; gap: 9px; }.admin-role-avatar { display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; border: 1px solid #dce7ff; border-radius: 9px; color: #245bc1; background: linear-gradient(145deg,#f0f5ff,#e5edff); font-size: 12px; font-weight: 800; }.admin-role-name-cell strong { color: var(--text); font-size: 11px; }.admin-roles-table .badge { font-size: 9px; }.role-row-permissions > summary { min-width: 130px; border-color: #e3e9f2; background: #fbfcff; }.role-row-permission-list { z-index: 5; position: relative; border-color: #e0e7f2; }.admin-roles-empty { display: grid; justify-items: center; gap: 5px; padding: 35px 12px; color: var(--muted); text-align: center; }.admin-roles-empty[hidden] { display: none; }.admin-roles-empty > span { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 4px; border-radius: 12px; color: #3768c8; background: #eef4ff; font-size: 22px; }.admin-roles-empty strong { color: var(--text); font-size: 13px; }.admin-roles-empty small { font-size: 11px; }
+@keyframes adminRolesRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes adminRolesOrbit { to { transform: translate(-50%,-50%) rotate(360deg); } }
+@keyframes adminRolesFloat { 0%,100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@media (max-width: 900px) { .admin-roles-overview { grid-template-columns: repeat(2,minmax(0,1fr)); }.admin-roles-hero-art { flex-basis: 170px; } }
+@media (max-width: 620px) { .admin-roles-hero { min-height: 0; padding: 22px; }.admin-roles-hero-art { display: none; }.admin-roles-overview { gap: 8px; }.admin-roles-stat { padding: 12px; gap: 9px; }.admin-roles-stat-icon { width: 34px; height: 34px; flex-basis: 34px; }.admin-roles-stat strong { font-size: 21px; }.role-create-card,.role-list-card { padding: 14px; }.admin-roles-permission-tools { width: 100%; }.admin-roles-list-toolbar { align-items: stretch; }.admin-roles-filter { justify-content: space-between; flex: 1 1 100%; }.admin-roles-filter select { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { .admin-roles-hero,.admin-roles-stat,.admin-roles-orbit,.admin-roles-shield,.admin-roles-float { animation: none !important; transition: none !important; } }
