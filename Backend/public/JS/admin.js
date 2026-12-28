@@ -34,7 +34,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       if(section==="users"){state.users=await adminAPI.users();state.roles=await adminAPI.roles();return users();}
       if(section==="roles"){[state.roles,state.permissions]=await Promise.all([adminAPI.roles(),adminAPI.permissions()]);return roles();}
       if(section==="branding")return branding(await adminAPI.branding());
-      if(section==="notifications"){[state.roles, state.permissions] = await Promise.all([adminAPI.roles(), adminAPI.permissions()]);return notificationSettings(await adminAPI.notificationRules());}
+      if(section==="notifications"){[state.roles, state.permissions] = await Promise.all([adminAPI.roles(), adminAPI.permissions()]);const [rules, preferences]=await Promise.all([adminAPI.notificationRules(), API.notifications.preferences()]);return notificationSettings(rules, preferences);}
       if(section==="stock")return stock(await adminAPI.stock());
       if(section==="audit")return audit(await adminAPI.audit());
     }catch(e){page.innerHTML=`<div class="card"><div class="error-box">${esc(e.message)}</div></div>`}
@@ -66,7 +66,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   }
 
 
-  async function notificationSettings(rules){
+  async function notificationSettings(rules, preferences){
     const roleChoices=[...new Set(["office","factory", ...state.roles.map(role=>role.name)])];
     const sounds=[
       ["", "Use tone only"],
@@ -80,6 +80,16 @@ document.addEventListener("DOMContentLoaded", async()=>{
     ];
     const toneOptions=[ ["silent","Silent"],["soft","Soft"],["default","Normal"],["alert","Loud alert"],["urgent","Emergency / very loud"],["custom","Custom / preset audio"] ];
     page.innerHTML=`<div class="section-head"><div><h2>Notification settings</h2><p class="muted">Choose recipients, expiry time in seconds, sounds and priority behaviour for every event.</p></div></div>
+      <section class="card notification-preferences admin-user-notification-preferences">
+        <div class="section-head"><div><h3>My notification preferences</h3><p class="muted">Personal settings for the currently signed-in administrator.</p></div></div>
+        <div class="notification-preference-controls">
+          <label><input type="checkbox" id="adminPrefHigh" ${preferences.high_priority_enabled?"checked":""}> High priority</label>
+          <label><input type="checkbox" id="adminPrefNormal" ${preferences.normal_priority_enabled?"checked":""}> Normal priority</label>
+          <label><input type="checkbox" id="adminPrefLow" ${preferences.low_priority_enabled?"checked":""}> Low priority</label>
+          <label>Popup duration <select id="adminPrefDuration">${[1,2,3,5,8,10,15,30].map(n=>`<option value="${n}" ${Number(preferences.toast_duration_seconds)===n?"selected":""}>${n} second${n===1?"":"s"}</option>`).join("")}</select></label>
+          <button type="button" class="btn primary" id="saveAdminNotificationPreferences">Save my preferences</button>
+        </div>
+      </section>
       <div class="notification-settings-grid">${rules.map(r=>`<section class="card notification-rule-card" data-rule="${esc(r.event)}">
         <div class="notification-rule-heading"><div><span class="notification-event-icon">●</span><div><h3>${esc(r.label)}</h3><small>${esc(r.section)}</small></div></div><label class="notification-toggle"><input type="checkbox" data-enabled ${r.enabled?"checked":""}><span>Enabled</span></label></div>
         <div class="notification-rule-fields"><div class="notification-field"><label>Who receives it?</label><div class="notification-recipient-list">${roleChoices.map(role=>`<label><input type="checkbox" data-role="${esc(role)}" ${r.recipient_roles.includes(role)?"checked":""}> ${esc(role)}</label>`).join("")}</div></div>
@@ -89,6 +99,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
         <div class="notification-field"><label>Upload custom audio (max 5 MB)</label><input type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" data-audio><small class="muted" data-audio-status>${r.audio_file?"Custom audio is uploaded":"MP3, WAV, OGG or M4A"}</small></div>
         <div class="notification-priority-grid"><div><label>High priority</label><select data-high>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.high_priority_tone||"urgent")===v?"selected":""}>${l}</option>`).join("")}</select></div><div><label>Normal priority</label><select data-normal>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.normal_priority_tone||"default")===v?"selected":""}>${l}</option>`).join("")}</select></div><div><label>Low priority</label><label class="notification-low-toggle"><input type="checkbox" data-low-enabled ${r.low_priority_enabled!==false?"checked":""}> Send low-priority alerts</label><select data-low>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.low_priority_tone||"soft")===v?"selected":""}>${l}</option>`).join("")}</select></div></div>
       </div></section>`).join("")}</div><div class="notification-save-bar"><button class="btn primary" id="saveNotificationRules">Save Notification Settings</button></div>`;
+    page.querySelector("#saveAdminNotificationPreferences").onclick=async()=>{try{await API.notifications.savePreferences({high_priority_enabled:page.querySelector("#adminPrefHigh").checked,normal_priority_enabled:page.querySelector("#adminPrefNormal").checked,low_priority_enabled:page.querySelector("#adminPrefLow").checked,toast_duration_seconds:Number(page.querySelector("#adminPrefDuration").value)});toast("My notification preferences saved.");}catch(e){toast(e.message,"error");}};
     page.querySelectorAll("[data-preview]").forEach(button=>button.onclick=()=>{const url=button.closest("[data-rule]").querySelector("[data-preset]").value;if(!url){toast("Choose a pre-stored sound first.","error");return;}const audio=new Audio(url);audio.play().catch(()=>toast("Browser blocked audio preview. Click the button again.","error"));});
     page.querySelectorAll("[data-audio]").forEach(input=>input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(file.size>5*1024*1024){toast("Choose an audio file smaller than 5 MB.","error");input.value="";return;}const row=input.closest("[data-rule]");try{const result=await adminAPI.uploadNotificationAudio(row.dataset.rule,file);row.querySelector("[data-audio-status]").textContent="Custom audio uploaded successfully";toast("Notification audio uploaded.");}catch(e){toast(e.message,"error");input.value="";}});
     page.querySelector("#saveNotificationRules").onclick=async()=>{const data=[...page.querySelectorAll("[data-rule]")].map(row=>({event:row.dataset.rule,recipient_roles:[...row.querySelectorAll("[data-role]:checked")].map(x=>x.dataset.role),duration_seconds:Number(row.querySelector("[data-duration]").value||0),tone:row.querySelector("[data-tone]").value,preset_sound:row.querySelector("[data-preset]").value,high_priority_tone:row.querySelector("[data-high]").value,normal_priority_tone:row.querySelector("[data-normal]").value,low_priority_tone:row.querySelector("[data-low]").value,low_priority_enabled:row.querySelector("[data-low-enabled]").checked,enabled:row.querySelector("[data-enabled]").checked}));try{await adminAPI.saveNotificationRules(data);toast("Notification settings saved.");load("notifications");}catch(e){toast(e.message,"error")}};
