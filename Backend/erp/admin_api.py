@@ -21,8 +21,10 @@ BUILTIN_PERMISSION_CATALOGUE = [
     ("orders.create", "Create Order", "Create Orders"),
     ("orders.create.post", "Create Post Order", "Create Orders"),
     ("orders.create.email", "Create Email Order", "Create Orders"),
-    # Live Orders permissions control read-only, high-priority and full access.
-    ("orders.view", "View Orders", "Live Orders"),
+    # Live and Delivered Orders can be granted independently to each role.
+    ("orders.live.view", "View Live Orders", "Live Orders"),
+    ("orders.delivered.view", "View Delivered Orders", "Delivered Orders"),
+    ("orders.view", "Legacy View Orders (Live + Delivered)", "Live Orders"),
     ("orders.high_priority.manage", "High Priority", "Live Orders"),
     ("orders.manage", "Manage Orders", "Live Orders"),
     ("orders.new.view", "View New Orders", "New Orders"),
