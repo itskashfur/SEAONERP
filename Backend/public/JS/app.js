@@ -86,7 +86,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const canCreatePostOrder=()=>canAny("orders.create","orders.create.post","orders.write");
   const canCreateEmailOrder=()=>canAny("orders.create","orders.create.email","orders.write");
   const canCreateAnyOrder=()=>canCreatePostOrder()||canCreateEmailOrder();
-  const canViewLiveOrders=()=>canAny("orders.view","orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
+  const canViewLiveOrders=()=>canAny("orders.live.view","orders.view","orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
+  const canViewDeliveredOrders=()=>canAny("orders.delivered.view","orders.view","orders.manage","orders.dispatch","orders.status.update");
   const canManageLiveOrders=()=>canAny("orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
   const canManageAllLiveOrders=()=>canAny("orders.manage","orders.dispatch","orders.status.update");
   const receivedCanAccepted=()=>canAny("received_orders.view_accepted","received_orders.manage","orders.approve");
@@ -116,7 +117,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       return;
     }
     if (btn.dataset.page === "order-list") {
-      if (!canViewLiveOrders()) btn.classList.add("hidden");
+      if (!canViewLiveOrders() && !canViewDeliveredOrders()) btn.classList.add("hidden");
       return;
     }
     if(btn.dataset.page === "inventory" && !inventoryCan("inventory.view")) {
@@ -256,8 +257,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
     if (page === "orders" && !canCreateAnyOrder() && !can("orders.rejected.view") && !can("orders.all.view") && !receivedCanRejected()) {
       toast("You do not have permission to access order sections.", "error"); return;
     }
-    if (page === "order-list" && !canViewLiveOrders()) {
-      toast("You do not have permission to view Live Orders.", "error"); return;
+    if (page === "order-list" && !canViewLiveOrders() && !canViewDeliveredOrders()) {
+      toast("You do not have permission to view Live Orders or Delivered Orders.", "error"); return;
     }
     if (page === "production" && !receivedCanAccess()) {
       toast("You do not have permission to access Received Orders.", "error");
@@ -1028,7 +1029,12 @@ function editProduct(id) {
     pageEl.innerHTML = `
       <section class="card order-create-section">
         <div class="order-section-tabs" role="tablist" aria-label="Order sections">
-          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${state.orders.filter(o=>o.received_status==="rejected"||o.status==="rejected").length}</span>`:""}</button>`).join("")}
+          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${state.orders.filter(o =>
+            (o.received_status === "rejected" || o.status === "rejected") &&
+            !o.is_cancelled &&
+            !locallyRemovedRejectedOrderIds.has(String(o.id)) &&
+            !state.orders.some(reposted => String(reposted.repost_of || "") === String(o.id))
+          ).length}</span>`:""}</button>`).join("")}
         </div>
         <div id="createOrdersTabContent"></div>
       </section>`;
@@ -1107,132 +1113,127 @@ function editProduct(id) {
   }
 
 
-  function renderOrderList() {
+  function renderOrderList(activeTab = "live") {
+    const canLive = canViewLiveOrders();
+    const canDelivered = canViewDeliveredOrders();
     const canManageRows = canManageLiveOrders();
-    const highPriorityOnly = can("orders.high_priority.manage") && !canManageAllLiveOrders() && !can("orders.view");
-    const statuses = [
-        ["", "All Orders"],
-        ["new-order", "New Order"],
-        ["in-production", "In Production"],
-        ["packed", "Packed"],
-        ["dispatched", "Dispatched"],
-        ["delivered", "Successful"],
-        ["rejected", "Rejected"]
+    const highPriorityOnly = can("orders.high_priority.manage") &&
+      !canManageAllLiveOrders() &&
+      !canAny("orders.view", "orders.live.view");
+    const tabs = [
+      ...(canLive ? [{ key: "live", label: "Live Orders" }] : []),
+      ...(canDelivered ? [{ key: "delivered", label: "Delivered Orders" }] : [])
     ];
+
+    if (!tabs.length) {
+      pageEl.innerHTML = `<section class="card">${empty("You do not have permission to view these order sections.")}</section>`;
+      return;
+    }
+    if (!tabs.some(tab => tab.key === activeTab)) activeTab = tabs[0].key;
+
     pageEl.innerHTML = `
       <section class="card order-list-section">
-        <div class="section-head"><h2>Live Order</h2></div>
+        <div class="order-section-tabs" role="tablist" aria-label="Live and delivered order sections">
+          ${tabs.map(tab => `<button type="button" class="tab ${activeTab === tab.key ? "active" : ""}" data-live-orders-tab="${tab.key}">${tab.label}</button>`).join("")}
+        </div>
+        <div class="section-head"><h2>${activeTab === "delivered" ? "Delivered Orders" : "Live Orders"}</h2></div>
         <div class="filters">
-            <input id="orderSearch" placeholder="Search order or product">
-            <select id="orderStatus">
-                ${statuses.map(x => `<option value="${x[0]}">${x[1]}</option>`).join("")}
-            </select>
+          <input id="orderSearch" placeholder="Search order or product">
+          ${activeTab === "live" ? `<select id="orderStatus">
+            <option value="">All Live Orders</option>
+            <option value="new-order">New Order</option>
+            <option value="in-production">In Production</option>
+            <option value="packed">Packed</option>
+            <option value="dispatched">Dispatched</option>
+          </select>` : ""}
         </div>
         <div class="table-wrap">
-            <table class="data-table live-orders-table">
-                <thead><tr><th>DATE</th><th>ORDER</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th>${canManageRows ? "<th>ACTIONS</th>" : ""}</tr></thead>
-                <tbody id="ordersRows"></tbody>
-            </table>
+          <table class="data-table live-orders-table">
+            <thead><tr><th>DATE</th><th>ORDER</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th>${activeTab === "live" && canManageRows ? "<th>ACTIONS</th>" : ""}</tr></thead>
+            <tbody id="ordersRows"></tbody>
+          </table>
         </div>
       </section>`;
+
+    pageEl.querySelectorAll("[data-live-orders-tab]").forEach(button => {
+      button.onclick = () => renderOrderList(button.dataset.liveOrdersTab);
+    });
+
     const draw = () => {
-        const q = $("#orderSearch").value.toLowerCase();
-        const status = $("#orderStatus").value;
+      const searchInput = $("#orderSearch");
+      const query = (searchInput?.value || "").trim().toLowerCase();
+      const status = $("#orderStatus")?.value || "";
+      const rows = state.orders.filter(order => {
+        const isDelivered = String(order.status || "").toLowerCase() === "delivered";
+        const isRejected = String(order.status || "").toLowerCase() === "rejected" ||
+          String(order.received_status || "").toLowerCase() === "rejected";
+        const isPendingAcceptance = String(order.status || "").toLowerCase() === "pending-acceptance";
 
-        const rows = state.orders.filter(o => o.status !== "pending-acceptance" &&
-            (!highPriorityOnly || String(o.priority || "").toLowerCase() === "high") &&
-            (!status || o.status === status) &&
-            (!q || `${o.order_group_code || o.order_number} ${o.product_name}`.toLowerCase().includes(q))
-        ).sort((a,b) => ({high:0,normal:1,low:2}[String(a.priority || "normal").toLowerCase()] - {high:0,normal:1,low:2}[String(b.priority || "normal").toLowerCase()]));
+        if (activeTab === "delivered" && !isDelivered) return false;
+        if (activeTab === "live" && (isDelivered || isRejected || isPendingAcceptance)) return false;
+        if (activeTab === "live" && highPriorityOnly && String(order.priority || "").toLowerCase() !== "high") return false;
+        if (activeTab === "live" && status && order.status !== status) return false;
 
-        $("#ordersRows").innerHTML = rows.length
-            ? rows.map(o => {
-                const next =
-                    o.status === "new-order" ? "in-production" :
-                    o.status === "in-production" ? "packed" :
-                    o.status === "packed" ? "dispatched" : "";
-                const displayStatus =
-                    ["new-order", "in-production"].includes(o.status) ? "In Production" :
-                    o.status.replaceAll("-", " ").replace(/\b\w/g, c => c.toUpperCase());
+        return !query || `${order.order_group_code || order.order_number} ${order.product_name || ""} ${order.customer_name || ""}`.toLowerCase().includes(query);
+      }).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-                // Direct order type display mapping
-                const rawType = String(o.order_type || "")
-                    .trim()
-                    .toLowerCase();
+      const actionColumn = activeTab === "live" && canManageRows;
+      $("#ordersRows").innerHTML = rows.length
+        ? rows.map(order => {
+            const next = activeTab === "live"
+              ? order.status === "new-order" ? "in-production"
+              : order.status === "in-production" ? "packed"
+              : order.status === "packed" ? "dispatched" : ""
+              : "";
+            const displayStatus = ["new-order", "in-production"].includes(order.status)
+              ? "In Production"
+              : String(order.status || "—").replaceAll("-", " ").replace(/\b\w/g, char => char.toUpperCase());
+            const productDetails = productDisplay(order, { compact: true, hideName: true, quantityWithUnit: true });
 
-                const displayType =
-                    rawType === "manufactured" ? "Semi-Finished" :
-                    rawType === "readymade" ? "Finished" :
-                    o.order_type || "—";
+            return `
+              <tr>
+                <td class="live-order-date">${date(order.created_at)}</td>
+                <td class="live-order-number"><span class="order-number-text">${esc(order.order_group_code || String(order.order_number || "").slice(-4))}</span></td>
+                <td class="live-order-product-cell">
+                  <div class="live-order-product">
+                    <strong class="live-order-product-name">${esc(order.product_name || "—")}</strong>
+                    ${productDetails}
+                  </div>
+                </td>
+                <td>${badge(displayStatus)}</td>
+                <td>${badge(String(order.priority || "normal").toUpperCase())}</td>
+                ${actionColumn ? `<td>
+                  ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(order.priority || "").toLowerCase() === "high")
+                    ? (next ? `<select class="form-control order-action-select" data-transition="${order.id}" aria-label="Order action">
+                        <option value="">Select action</option>
+                        <option value="${next}">${next === "in-production" ? "Start In Production" : next === "packed" ? "Mark Packed" : "Mark Dispatched"}</option>
+                      </select>` : "—")
+                    : "—"}
+                </td>` : ""}
+              </tr>`;
+          }).join("")
+        : `<tr><td colspan="${actionColumn ? 6 : 5}">${empty(activeTab === "delivered" ? "No successfully delivered orders." : "No live orders.")}</td></tr>`;
 
-                const productDetails = productDisplay(o, { compact: true, hideName: true, quantityWithUnit: true });
-
-                return `
-                    <tr>
-                        <td class="live-order-date">${date(o.created_at)}</td>
-                        <td class="live-order-number"><span class="order-number-text">${esc((o.order_group_code || String(o.order_number || "").slice(-4)))}</span></td>
-                        <td class="live-order-product-cell">
-                            <div class="live-order-product">
-                                <strong class="live-order-product-name">${esc(o.product_name)}</strong>
-                                ${productDetails}
-                            </div>
-                        </td>
-                        <td>${badge(displayStatus)}</td>
-                        <td>${badge(String(o.priority || "normal").toUpperCase())}</td>
-                        ${canManageRows ? `<td>
-                            ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(o.priority || "").toLowerCase() === "high") ? (next
-                                    ? `<select class="form-control order-action-select"
-                                        data-transition="${o.id}"
-                                        aria-label="Order action">
-                                        <option value="">Select action</option>
-                                        <option value="${next}">
-                                            ${
-                                                next === "in-production"
-                                                    ? "Start In Production"
-                                                    : next === "packed"
-                                                    ? "Mark Packed"
-                                                    : next === "dispatched"
-                                                    ? "Mark Dispatched"
-                                                    : "Mark Delivered"
-                                            }
-                                        </option>
-                                    </select>`
-                                    : "—") : "—"}
-                        </td>` : ""}
-                    </tr>
-                `;
-            }).join("")
-            : `<tr><td colspan="${canManageRows ? 6 : 5}">${empty()}</td></tr>`;
-
-        $("#ordersRows")
-            .querySelectorAll("select[data-transition]")
-            .forEach(sel => {
-                sel.onchange = async () => {
-                    const status = sel.value;
-                    if (!status) return;
-
-                    sel.disabled = true;
-
-                    try {
-                        await API.orders.transition(
-                            sel.dataset.transition,
-                            status
-                        );
-
-                        toast(status === "delivered" ? "Order delivered successfully." : `Order status updated to ${status.replaceAll("-", " ")}.`);
-                        loadPage("order-list");
-                    } catch (e) {
-                        toast(e.message, "error");
-                        sel.disabled = false;
-                        sel.value = "";
-                    }
-                };
-            });
+      $("#ordersRows").querySelectorAll("select[data-transition]").forEach(select => {
+        select.onchange = async () => {
+          const nextStatus = select.value;
+          if (!nextStatus) return;
+          select.disabled = true;
+          try {
+            await API.orders.transition(select.dataset.transition, nextStatus);
+            toast(nextStatus === "delivered" ? "Order delivered successfully." : `Order status updated to ${nextStatus.replaceAll("-", " ")}.`);
+            loadPage("order-list");
+          } catch (error) {
+            toast(error.message, "error");
+            select.disabled = false;
+            select.value = "";
+          }
+        };
+      });
     };
 
     $("#orderSearch").oninput = draw;
-    $("#orderStatus").onchange = draw;
-
+    if ($("#orderStatus")) $("#orderStatus").onchange = draw;
     draw();
   }
 
@@ -2533,9 +2534,3 @@ function select(label, name, values = []) {
     finally { notificationPollBusy = false; }
   }, 2000);
 });
-
-
-
-
-
-
