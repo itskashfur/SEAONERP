@@ -1143,7 +1143,7 @@ function editProduct(id) {
             <option value="new-order">New Order</option>
             <option value="in-production">In Production</option>
             <option value="packed">Packed</option>
-            <option value="dispatched">Partially Dispatched</option>
+            <option value="dispatched">Dispatched</option>
           </select>` : ""}
         </div>
         <div class="table-wrap">
@@ -1158,12 +1158,10 @@ function editProduct(id) {
       button.onclick = () => renderOrderList(button.dataset.liveOrdersTab);
     });
 
-    const isFullyDelivered = order => {
-      const ordered = Number(order.quantity || 0);
-      const dispatched = Number(order.dispatched_quantity || 0);
-      return String(order.status || "").toLowerCase() === "delivered" ||
-        (ordered > 0 && dispatched >= ordered);
-    };
+    // Delivery is complete only when the Delivery Challan workflow marks the
+    // order as delivered. A full dispatch alone is not proof of customer delivery.
+    const isFullyDelivered = order =>
+      String(order.status || "").toLowerCase() === "delivered";
 
     const draw = () => {
       const searchInput = $("#orderSearch");
@@ -1176,8 +1174,6 @@ function editProduct(id) {
           String(order.received_status || "").toLowerCase() === "rejected";
         const isPendingAcceptance = orderStatus === "pending-acceptance";
 
-        // A product moves to Delivered Orders only after its full ordered
-        // quantity has been dispatched through Delivery Challan.
         if (activeTab === "delivered" && !isDelivered) return false;
         if (activeTab === "live" && (isDelivered || isRejected || isPendingAcceptance)) return false;
         if (activeTab === "live" && highPriorityOnly && String(order.priority || "").toLowerCase() !== "high") return false;
@@ -1190,16 +1186,14 @@ function editProduct(id) {
       $("#ordersRows").innerHTML = rows.length
         ? rows.map(order => {
             const orderStatus = String(order.status || "").toLowerCase();
-            const next = activeTab === "live"
-              ? orderStatus === "new-order" ? "in-production"
-              : orderStatus === "in-production" ? "packed"
-              : ""
-              : "";
             const displayStatus = ["new-order", "in-production"].includes(orderStatus)
               ? "In Production"
               : orderStatus.replaceAll("-", " ").replace(/\b\w/g, char => char.toUpperCase()) || "—";
             const productDetails = productDisplay(order, { compact: true, hideName: true, quantityWithUnit: true });
             const remaining = Math.max(0, Number(order.quantity || 0) - Number(order.dispatched_quantity || 0));
+            const productionDone = ["in-production", "packed", "dispatched"].includes(orderStatus);
+            const packedDone = ["packed", "dispatched"].includes(orderStatus);
+            const dispatchDone = orderStatus === "delivered";
 
             return `
               <tr>
@@ -1216,30 +1210,50 @@ function editProduct(id) {
                 <td>${badge(String(order.priority || "normal").toUpperCase())}</td>
                 ${actionColumn ? `<td class="live-order-actions">
                   ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(order.priority || "").toLowerCase() === "high")
-                    ? (next ? `<select class="form-control order-action-select" data-transition="${order.id}" aria-label="Order action">
-                        <option value="">Select action</option>
-                        <option value="${next}">${next === "in-production" ? "Start In Production" : "Mark Packed"}</option>
-                      </select>` : `<span class="live-order-action-complete" title="Dispatch is managed in Delivery Challan">—</span>`)
+                    ? `<div class="live-order-action-buttons">
+                        <button type="button" class="btn btn-sm btn-outline live-order-action-btn" data-order-action="in-production" data-order-id="${order.id}" ${productionDone ? "disabled" : ""}>Start Production</button>
+                        <button type="button" class="btn btn-sm btn-outline live-order-action-btn" data-order-action="packed" data-order-id="${order.id}" ${packedDone ? "disabled" : ""}>Mark Packed</button>
+                        <button type="button" class="btn btn-sm btn-primary live-order-action-btn" data-order-action="dispatch" data-order-id="${order.id}" ${dispatchDone ? "disabled" : ""}>${remaining <= 0 && orderStatus === "dispatched" ? "Complete Delivery" : "Mark Dispatched"}</button>
+                      </div>`
                     : "—"}
                 </td>` : ""}
               </tr>`;
           }).join("")
-        : `<tr><td colspan="${actionColumn ? 6 : 5}">${empty(activeTab === "delivered" ? "No fully delivered orders yet." : "No live orders.")}</td></tr>`;
+        : `<tr><td colspan="${actionColumn ? 6 : 5}">${empty(activeTab === "delivered" ? "No delivered orders yet." : "No live orders with pending work.")}</td></tr>`;
 
-      $("#ordersRows").querySelectorAll("select[data-transition]").forEach(select => {
-        select.onchange = async () => {
-          const nextStatus = select.value;
-          if (!nextStatus) return;
-          select.disabled = true;
+      $("#ordersRows").querySelectorAll("[data-order-action]").forEach(button => {
+        button.onclick = async () => {
+          const action = button.dataset.orderAction;
+          const orderId = button.dataset.orderId;
+          if (action === "dispatch") {
+            // Let users choose dispatch directly. If production/packing has not
+            // been recorded yet, mark the item packed first, then continue in
+            // the existing Delivery Challan workflow for quantity-safe dispatch.
+            const selectedOrder = state.orders.find(item => String(item.id) === String(orderId));
+            const selectedStatus = String(selectedOrder?.status || "").toLowerCase();
+            button.disabled = true;
+            try {
+              if (!["packed", "dispatched"].includes(selectedStatus)) {
+                await API.orders.transition(orderId, "packed");
+                state.orders = await API.orders.list();
+              }
+              loadPage("delivery-challan");
+            } catch (error) {
+              toast(error.message, "error");
+              button.disabled = false;
+            }
+            return;
+          }
+
+          button.disabled = true;
           try {
-            await API.orders.transition(select.dataset.transition, nextStatus);
-            toast(`Order status updated to ${nextStatus.replaceAll("-", " ")}.`);
+            await API.orders.transition(orderId, action);
+            toast(action === "packed" ? "Order marked as packed." : "Production started.");
             state.orders = await API.orders.list();
             renderOrderList("live");
           } catch (error) {
             toast(error.message, "error");
-            select.disabled = false;
-            select.value = "";
+            button.disabled = false;
           }
         };
       });
@@ -2547,3 +2561,9 @@ function select(label, name, values = []) {
     finally { notificationPollBusy = false; }
   }, 2000);
 });
+
+
+
+
+
+
