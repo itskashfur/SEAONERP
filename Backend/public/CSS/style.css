@@ -4158,79 +4158,64 @@ body:has(#adminNav) .sidebar-bottom {
 .admin-user-notification-preferences { margin: 0 0 16px; }
 
 
-/* Live / Delivered Orders tabs and right-aligned filters. */
-.order-list-section > .order-section-tabs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0;
-  margin: 0 0 18px;
-  padding: 0;
-  border: 0;
+/* Live / Delivered Orders: use the same tab treatment as Delivery Challan. */
+.order-list-section { overflow: hidden; }
+.order-list-section > .order-list-tabs {
+  margin: -1px -1px 0;
+  padding: 16px 18px 0;
+  gap: 6px;
 }
-.order-list-section > .order-section-tabs .tab {
-  min-width: 205px;
-  min-height: 42px;
-  padding: 8px 22px;
-  border: 1.5px solid #2563eb;
-  border-radius: 0;
-  background: #fff;
-  color: #2563eb;
-  font: inherit;
-  font-size: 18px;
-  font-weight: 500;
+.order-list-section > .order-list-tabs .dc-tab {
+  min-width: 150px;
+  padding: 11px 22px;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 0;
+  font-size: 15px;
   line-height: 1.35;
-  text-align: center;
-  cursor: pointer;
-  box-shadow: none;
-  transition: background-color .15s ease, color .15s ease;
+  transition: background-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
 }
-.order-list-section > .order-section-tabs .tab:first-child {
-  border-radius: 999px;
-}
-.order-list-section > .order-section-tabs .tab:last-child {
-  border-radius: 0;
-}
-.order-list-section > .order-section-tabs .tab.active {
-  position: relative;
-  z-index: 1;
-  color: #fff;
-  background: #2864e8;
-  border-color: #2864e8;
-  border-radius: 999px;
-}
-.order-list-section > .order-section-tabs .tab + .tab {
-  margin-left: -6px;
-}
-.order-list-section > .order-section-tabs .tab:hover:not(.active) {
-  color: #1d4ed8;
+.order-list-section > .order-list-tabs .dc-tab:hover:not(.active) {
   background: #eff6ff;
+  color: #1d4ed8;
+  transform: translateY(-1px);
 }
-.order-list-section > .filters {
+.order-list-section > .order-list-tabs .dc-tab.active {
+  box-shadow: 0 -2px 8px rgba(37, 99, 235, .12);
+  animation: liveOrderTabIn .2s ease-out;
+}
+@keyframes liveOrderTabIn {
+  from { opacity: .75; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.order-list-section > .order-list-filters {
+  display: flex;
   justify-content: flex-end;
   align-items: center;
-  margin: 0 0 15px;
+  gap: 10px;
+  margin: 16px 18px 14px;
 }
-.order-list-section > .filters input {
+.order-list-section > .order-list-filters input {
   width: min(350px, 100%);
-  min-height: 44px;
+  min-height: 42px;
 }
-.order-list-section > .filters select {
+.order-list-section > .order-list-filters select {
   min-width: 170px;
-  min-height: 44px;
+  min-height: 42px;
 }
+.order-list-section .live-order-remaining {
+  display: block;
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 12px;
+}
+.order-list-section .live-order-actions { min-width: 175px; }
+.order-list-section .live-order-action-complete { color: #94a3b8; }
+.order-list-section > .table-wrap { margin: 0 18px 18px; }
 @media (max-width: 640px) {
-  .order-list-section > .order-section-tabs .tab {
-    min-width: 0;
-    flex: 1 1 50%;
-    font-size: 15px;
-    padding-inline: 12px;
-  }
-  .order-list-section > .filters {
-    justify-content: stretch;
-  }
-  .order-list-section > .filters input,
-  .order-list-section > .filters select {
-    width: 100%;
-  }
+  .order-list-section > .order-list-tabs { padding: 12px 10px 0; }
+  .order-list-section > .order-list-tabs .dc-tab { min-width: 0; flex: 1 1 50%; padding: 10px 12px; }
+  .order-list-section > .order-list-filters { align-items: stretch; flex-direction: column; margin: 14px 10px; }
+  .order-list-section > .order-list-filters input,
+  .order-list-section > .order-list-filters select { width: 100%; }
+  .order-list-section > .table-wrap { margin-inline: 10px; }
 }
