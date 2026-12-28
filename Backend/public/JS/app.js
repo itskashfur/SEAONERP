@@ -1133,17 +1133,17 @@ function editProduct(id) {
 
     pageEl.innerHTML = `
       <section class="card order-list-section">
-        <div class="order-section-tabs" role="tablist" aria-label="Live and delivered order sections">
-          ${tabs.map(tab => `<button type="button" class="tab ${activeTab === tab.key ? "active" : ""}" data-live-orders-tab="${tab.key}">${tab.label}</button>`).join("")}
+        <div class="dc-tabs order-list-tabs" role="tablist" aria-label="Live and delivered order sections">
+          ${tabs.map(tab => `<button type="button" class="dc-tab ${activeTab === tab.key ? "active" : ""}" role="tab" aria-selected="${activeTab === tab.key}" data-live-orders-tab="${tab.key}">${tab.label}</button>`).join("")}
         </div>
-        <div class="section-head"><h2>${activeTab === "delivered" ? "Delivered Orders" : "Live Orders"}</h2></div>
-        <div class="filters">
-          <input id="orderSearch" placeholder="Search order or product">
-          ${activeTab === "live" ? `<select id="orderStatus">
+        <div class="filters order-list-filters">
+          <input id="orderSearch" placeholder="Search order or product" aria-label="Search order or product">
+          ${activeTab === "live" ? `<select id="orderStatus" aria-label="Filter live orders">
             <option value="">All Live Orders</option>
             <option value="new-order">New Order</option>
             <option value="in-production">In Production</option>
             <option value="packed">Packed</option>
+            <option value="dispatched">Partially Dispatched</option>
           </select>` : ""}
         </div>
         <div class="table-wrap">
@@ -1158,22 +1158,30 @@ function editProduct(id) {
       button.onclick = () => renderOrderList(button.dataset.liveOrdersTab);
     });
 
+    const isFullyDelivered = order => {
+      const ordered = Number(order.quantity || 0);
+      const dispatched = Number(order.dispatched_quantity || 0);
+      return String(order.status || "").toLowerCase() === "delivered" ||
+        (ordered > 0 && dispatched >= ordered);
+    };
+
     const draw = () => {
       const searchInput = $("#orderSearch");
       const query = (searchInput?.value || "").trim().toLowerCase();
       const status = $("#orderStatus")?.value || "";
       const rows = state.orders.filter(order => {
-        // A dispatched order is considered completed for this workflow and
-        // moves out of Live Orders into the Delivered Orders view.
-        const isDelivered = ["dispatched", "delivered"].includes(String(order.status || "").toLowerCase());
-        const isRejected = String(order.status || "").toLowerCase() === "rejected" ||
+        const orderStatus = String(order.status || "").toLowerCase();
+        const isDelivered = isFullyDelivered(order);
+        const isRejected = orderStatus === "rejected" ||
           String(order.received_status || "").toLowerCase() === "rejected";
-        const isPendingAcceptance = String(order.status || "").toLowerCase() === "pending-acceptance";
+        const isPendingAcceptance = orderStatus === "pending-acceptance";
 
+        // A product moves to Delivered Orders only after its full ordered
+        // quantity has been dispatched through Delivery Challan.
         if (activeTab === "delivered" && !isDelivered) return false;
         if (activeTab === "live" && (isDelivered || isRejected || isPendingAcceptance)) return false;
         if (activeTab === "live" && highPriorityOnly && String(order.priority || "").toLowerCase() !== "high") return false;
-        if (activeTab === "live" && status && order.status !== status) return false;
+        if (activeTab === "live" && status && orderStatus !== status) return false;
 
         return !query || `${order.order_group_code || order.order_number} ${order.product_name || ""} ${order.customer_name || ""}`.toLowerCase().includes(query);
       }).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -1181,15 +1189,17 @@ function editProduct(id) {
       const actionColumn = activeTab === "live" && canManageRows;
       $("#ordersRows").innerHTML = rows.length
         ? rows.map(order => {
+            const orderStatus = String(order.status || "").toLowerCase();
             const next = activeTab === "live"
-              ? order.status === "new-order" ? "in-production"
-              : order.status === "in-production" ? "packed"
-              : order.status === "packed" ? "dispatched" : ""
+              ? orderStatus === "new-order" ? "in-production"
+              : orderStatus === "in-production" ? "packed"
+              : ""
               : "";
-            const displayStatus = ["new-order", "in-production"].includes(order.status)
+            const displayStatus = ["new-order", "in-production"].includes(orderStatus)
               ? "In Production"
-              : String(order.status || "—").replaceAll("-", " ").replace(/\b\w/g, char => char.toUpperCase());
+              : orderStatus.replaceAll("-", " ").replace(/\b\w/g, char => char.toUpperCase()) || "—";
             const productDetails = productDisplay(order, { compact: true, hideName: true, quantityWithUnit: true });
+            const remaining = Math.max(0, Number(order.quantity || 0) - Number(order.dispatched_quantity || 0));
 
             return `
               <tr>
@@ -1199,21 +1209,22 @@ function editProduct(id) {
                   <div class="live-order-product">
                     <strong class="live-order-product-name">${esc(order.product_name || "—")}</strong>
                     ${productDetails}
+                    ${orderStatus === "dispatched" && remaining > 0 ? `<small class="live-order-remaining">Remaining for dispatch: ${esc(remaining)} ${esc(order.unit || "")}</small>` : ""}
                   </div>
                 </td>
                 <td>${badge(displayStatus)}</td>
                 <td>${badge(String(order.priority || "normal").toUpperCase())}</td>
-                ${actionColumn ? `<td>
+                ${actionColumn ? `<td class="live-order-actions">
                   ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(order.priority || "").toLowerCase() === "high")
                     ? (next ? `<select class="form-control order-action-select" data-transition="${order.id}" aria-label="Order action">
                         <option value="">Select action</option>
-                        <option value="${next}">${next === "in-production" ? "Start In Production" : next === "packed" ? "Mark Packed" : "Mark Dispatched"}</option>
-                      </select>` : "—")
+                        <option value="${next}">${next === "in-production" ? "Start In Production" : "Mark Packed"}</option>
+                      </select>` : `<span class="live-order-action-complete" title="Dispatch is managed in Delivery Challan">—</span>`)
                     : "—"}
                 </td>` : ""}
               </tr>`;
           }).join("")
-        : `<tr><td colspan="${actionColumn ? 6 : 5}">${empty(activeTab === "delivered" ? "No successfully delivered orders." : "No live orders.")}</td></tr>`;
+        : `<tr><td colspan="${actionColumn ? 6 : 5}">${empty(activeTab === "delivered" ? "No fully delivered orders yet." : "No live orders.")}</td></tr>`;
 
       $("#ordersRows").querySelectorAll("select[data-transition]").forEach(select => {
         select.onchange = async () => {
@@ -1222,15 +1233,9 @@ function editProduct(id) {
           select.disabled = true;
           try {
             await API.orders.transition(select.dataset.transition, nextStatus);
-            if (nextStatus === "dispatched") {
-              toast("Order dispatched successfully and moved to Delivered Orders.");
-              state.orders = await API.orders.list();
-              renderOrderList("delivered");
-            } else {
-              toast(`Order status updated to ${nextStatus.replaceAll("-", " ")}.`);
-              state.orders = await API.orders.list();
-              renderOrderList("live");
-            }
+            toast(`Order status updated to ${nextStatus.replaceAll("-", " ")}.`);
+            state.orders = await API.orders.list();
+            renderOrderList("live");
           } catch (error) {
             toast(error.message, "error");
             select.disabled = false;
