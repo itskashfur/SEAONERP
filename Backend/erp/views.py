@@ -463,7 +463,9 @@ class OrderViewSet(viewsets.ModelViewSet):
     def transition(self,request,pk=None):
         order=self.get_object()
         new_status=str(request.data.get("status", ""))
-        transitions={"new-order":{"in-production"},"in-production":{"packed"},
+        # Production can be started or marked packed directly when the work
+        # is already complete. Physical dispatch remains handled by Delivery Challan.
+        transitions={"new-order":{"in-production","packed"},"in-production":{"packed"},
                      "packed":{"dispatched"},"dispatched":{"delivered"},"delivered":set()}
         if new_status not in {"in-production","new-order","packed","dispatched","delivered"}:
             return Response({"detail":"Invalid order status."},status=400)
