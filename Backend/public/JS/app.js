@@ -322,32 +322,116 @@ document.addEventListener("DOMContentLoaded", async()=>{
   }
 
   function renderDashboard(d){
-    pageEl.innerHTML=`
-      <div class="grid grid-4">
-        ${kpi("Orders",d.orders_total,"Total orders")}
-        ${kpi("Pending",d.orders_pending,"Need attention","warning")}
-        ${kpi("Production",d.production_active,"Active jobs")}
-        ${kpi("Low Stock",d.low_stock,"Items at/below minimum",d.low_stock?"danger":"success")}
-      </div>
-      <div class="grid grid-3" style="margin-top:16px">
-        ${kpi("Inventory Items",d.inventory_items,"Tracked products")}
-        ${kpi("Returns",d.returns_open,"Open return cases")}
-        ${kpi("FIFO Batches",d.fifo_batches,"Batches with stock")}
-      </div>
-      <div class="grid grid-2" style="margin-top:16px">
-        <div class="card"><div class="section-head"><h2>Recent Orders</h2><button class="btn small" data-go="order-list">Open Orders</button></div>${orderTable(d.recent_orders||[])}</div>
-        <div class="card"><div class="section-head"><h2>Stock Health</h2><button class="btn small" data-go="inventory">Open Inventory</button></div>
-          <div class="chart-bars">
-            ${bar("Low stock",d.stock_health?.low_stock||0,Math.max(1,d.inventory_items))}
-            ${bar("Dead stock",d.stock_health?.dead_stock||0,Math.max(1,d.inventory_items))}
-            ${bar("Near expiry",d.stock_health?.near_expiry||0,Math.max(1,d.fifo_batches))}
+    const firstName = String(currentUser.full_name || currentUser.email || "there").trim().split(/\s+/)[0] || "there";
+    const now = new Date();
+    const greeting = now.getHours() < 12 ? "Good morning" : now.getHours() < 17 ? "Good afternoon" : "Good evening";
+    const todayLabel = now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const health = d.stock_health || {};
+    const totalItems = Number(d.inventory_items || 0);
+    const lowStock = Number(d.low_stock ?? health.low_stock ?? 0);
+    const healthyStock = Math.max(0, totalItems - lowStock);
+    const deadStock = Number(health.dead_stock || 0);
+    const nearExpiry = Number(health.near_expiry || 0);
+    const recent = Array.isArray(d.recent_orders) ? d.recent_orders : [];
+    const stockPct = totalItems ? Math.round((healthyStock / totalItems) * 100) : 0;
+    const orderDays = {};
+    recent.forEach(order => {
+      const value = order.created_at ? new Date(order.created_at) : null;
+      if (!value || Number.isNaN(value.getTime())) return;
+      const key = value.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+      orderDays[key] = (orderDays[key] || 0) + 1;
+    });
+    const dayEntries = Object.entries(orderDays).slice(-7);
+    const maxDayCount = Math.max(1, ...dayEntries.map(([, count]) => count));
+    const attention = [];
+    if (Number(d.orders_pending || 0)) attention.push({tone:"blue",icon:"◷",title:`${num(d.orders_pending)} orders in progress`,detail:"Review the current order workflow.",action:"Open orders",page:"orders"});
+    if (lowStock) attention.push({tone:"red",icon:"!",title:`${num(lowStock)} items at or below minimum stock`,detail:"Check stock levels before accepting more work.",action:"Review stock",page:"inventory"});
+    if (Number(d.production_active || 0)) attention.push({tone:"violet",icon:"⚙",title:`${num(d.production_active)} active production jobs`,detail:"Monitor production progress and completion.",action:"View production",page:"production"});
+    if (Number(d.returns_open || 0)) attention.push({tone:"amber",icon:"↩",title:`${num(d.returns_open)} return cases still open`,detail:"Follow up on inspection and resolution.",action:"Review returns",page:"returns"});
+    if (deadStock) attention.push({tone:"amber",icon:"⌁",title:`${num(deadStock)} dead-stock items`,detail:"Items with no recorded movement in 90 days.",action:"Open inventory",page:"inventory"});
+    if (nearExpiry) attention.push({tone:"red",icon:"◷",title:`${num(nearExpiry)} batches nearing expiry`,detail:"Review batches expiring within 30 days.",action:"Review FIFO",page:"fifo"});
+
+    const recentRows = recent.length ? recent.map(order => {
+      const orderId = order.order_group_code || order.order_number || `#${order.id}`;
+      const productName = order.product__name || order.product_name || "Product";
+      const status = String(order.status || "updated").replaceAll("-", " ");
+      const statusClass = ["completed","delivered"].includes(status.toLowerCase()) ? "success" : ["cancelled","rejected"].includes(status.toLowerCase()) ? "danger" : ["pending","new order","in production"].includes(status.toLowerCase()) ? "warning" : "neutral";
+      const created = order.created_at ? new Date(order.created_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "Recently";
+      return `<div class="seaon-activity-row"><span class="seaon-activity-dot ${statusClass}"></span><div class="seaon-activity-copy"><strong>${esc(orderId)} · ${esc(productName)}</strong><span>${esc(order.customer_name || "Customer not specified")} · ${esc(created)}</span></div><span class="seaon-status-pill ${statusClass}">${esc(status)}</span></div>`;
+    }).join("") : `<div class="seaon-empty-state">No recent orders are available yet.</div>`;
+
+    pageEl.innerHTML = `
+      <section class="seaon-dashboard">
+        <div class="seaon-dashboard-hero">
+          <div class="seaon-hero-copy">
+            <span class="seaon-eyebrow"><i></i> OPERATIONS OVERVIEW</span>
+            <h2>${esc(greeting)}, ${esc(firstName)} <span class="seaon-wave">✦</span></h2>
+            <p>Your business at a glance. Here’s what’s happening across SEAON today.</p>
+            <div class="seaon-hero-meta"><span>◷ ${esc(todayLabel)}</span><span class="seaon-live-indicator"><i></i> Live workspace</span></div>
+          </div>
+          <div class="seaon-hero-art" aria-hidden="true">
+            <div class="seaon-orbit orbit-one"></div><div class="seaon-orbit orbit-two"></div>
+            <div class="seaon-hero-core"><span> S </span><small>SEAON</small></div>
+            <span class="seaon-float-chip chip-orders">▤ <b>${num(d.orders_total)}</b><small>Orders</small></span>
+            <span class="seaon-float-chip chip-stock">✓ <b>${stockPct}%</b><small>Stock health</small></span>
           </div>
         </div>
-      </div>`;
-    pageEl.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{state.page=x.dataset.go;document.querySelector(`[data-page="${state.page}"]`).click()});
+
+        <div class="seaon-kpi-grid">
+          <button class="seaon-kpi-card kpi-blue" data-go="orders" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">▤</span><span class="seaon-kpi-trend">ORDER FLOW</span></span><span class="seaon-kpi-label">Total orders</span><strong class="seaon-count" data-count="${Number(d.orders_total||0)}">0</strong><span class="seaon-kpi-foot">All orders recorded <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+          <button class="seaon-kpi-card kpi-amber" data-go="orders" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">◷</span><span class="seaon-kpi-trend">NEEDS REVIEW</span></span><span class="seaon-kpi-label">Orders in workflow</span><strong class="seaon-count" data-count="${Number(d.orders_pending||0)}">0</strong><span class="seaon-kpi-foot">Pending and active orders <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+          <button class="seaon-kpi-card kpi-violet" data-go="production" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">⚙</span><span class="seaon-kpi-trend">ON THE FLOOR</span></span><span class="seaon-kpi-label">Active production</span><strong class="seaon-count" data-count="${Number(d.production_active||0)}">0</strong><span class="seaon-kpi-foot">Jobs currently running <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+          <button class="seaon-kpi-card kpi-green" data-go="order-list" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">✓</span><span class="seaon-kpi-trend">COMPLETED</span></span><span class="seaon-kpi-label">Completed orders</span><strong class="seaon-count" data-count="${Number(d.orders_completed||0)}">0</strong><span class="seaon-kpi-foot">Successfully completed <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+          <button class="seaon-kpi-card kpi-cyan" data-go="inventory" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">▦</span><span class="seaon-kpi-trend">CATALOGUE</span></span><span class="seaon-kpi-label">Inventory items</span><strong class="seaon-count" data-count="${totalItems}">0</strong><span class="seaon-kpi-foot">Products being tracked <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+          <button class="seaon-kpi-card kpi-red" data-go="inventory" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">!</span><span class="seaon-kpi-trend">ATTENTION</span></span><span class="seaon-kpi-label">Low stock alerts</span><strong class="seaon-count" data-count="${lowStock}">0</strong><span class="seaon-kpi-foot">At or below minimum <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+          <button class="seaon-kpi-card kpi-orange" data-go="returns" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">↩</span><span class="seaon-kpi-trend">FOLLOW UP</span></span><span class="seaon-kpi-label">Open returns</span><strong class="seaon-count" data-count="${Number(d.returns_open||0)}">0</strong><span class="seaon-kpi-foot">Cases awaiting closure <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+          <button class="seaon-kpi-card kpi-slate" data-go="fifo" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">◴</span><span class="seaon-kpi-trend">STOCK CONTROL</span></span><span class="seaon-kpi-label">Active FIFO batches</span><strong class="seaon-count" data-count="${Number(d.fifo_batches||0)}">0</strong><span class="seaon-kpi-foot">Batches with remaining stock <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
+        </div>
+
+        <div class="seaon-dashboard-main-grid">
+          <section class="seaon-panel seaon-attention-panel">
+            <div class="seaon-panel-heading"><div><span class="seaon-section-kicker">PRIORITY QUEUE</span><h3>Needs your attention</h3><p>Items that may need a quick follow-up.</p></div><span class="seaon-count-badge">${attention.length} ${attention.length===1?"item":"items"}</span></div>
+            <div class="seaon-attention-list">${attention.length ? attention.map(item=>`<div class="seaon-attention-item"><span class="seaon-attention-icon ${item.tone}">${item.icon}</span><div class="seaon-attention-copy"><strong>${esc(item.title)}</strong><span>${esc(item.detail)}</span></div><button type="button" class="seaon-quiet-action" data-go="${item.page}">${esc(item.action)} <b>→</b></button></div>`).join("") : `<div class="seaon-all-clear"><span>✓</span><div><strong>You're all caught up</strong><p>No priority issues were returned by the system.</p></div></div>`}</div>
+          </section>
+          <section class="seaon-panel seaon-health-panel">
+            <div class="seaon-panel-heading"><div><span class="seaon-section-kicker">INVENTORY INSIGHT</span><h3>Stock health</h3><p>Healthy items compared with low-stock items.</p></div><button class="seaon-panel-link" data-go="inventory" type="button">Inventory ↗</button></div>
+            <div class="seaon-health-content"><div class="seaon-donut" style="--healthy:${stockPct}%"><div class="seaon-donut-center"><strong>${stockPct}%</strong><span>Healthy</span></div></div><div class="seaon-health-legend"><div><i class="legend-green"></i><span>Healthy stock</span><b>${num(healthyStock)}</b></div><div><i class="legend-red"></i><span>Low stock</span><b>${num(lowStock)}</b></div><div><i class="legend-gray"></i><span>Dead stock</span><b>${num(deadStock)}</b></div><div><i class="legend-amber"></i><span>Near expiry batches</span><b>${num(nearExpiry)}</b></div></div></div>
+            <div class="seaon-health-note"><span>✦</span> Keep an eye on low stock to avoid production delays.</div>
+          </section>
+        </div>
+
+        <div class="seaon-dashboard-charts-grid">
+          <section class="seaon-panel seaon-activity-chart-panel"><div class="seaon-panel-heading"><div><span class="seaon-section-kicker">ORDER ACTIVITY</span><h3>Latest order activity</h3><p>Order creation dates from the latest records returned.</p></div><span class="seaon-chart-chip">LATEST ${recent.length}</span></div>
+            ${dayEntries.length ? `<div class="seaon-mini-chart">${dayEntries.map(([day,count])=>`<div class="seaon-mini-bar-column"><span class="seaon-mini-bar-value">${count}</span><div class="seaon-mini-bar-track"><i style="--bar-height:${Math.max(10,Math.round(count/maxDayCount*100))}%"></i></div><small>${esc(day)}</small></div>`).join("")}</div>` : `<div class="seaon-empty-state">Order activity will appear here when orders are created.</div>`}
+          </section>
+          <section class="seaon-panel seaon-workload-panel"><div class="seaon-panel-heading"><div><span class="seaon-section-kicker">WORKSPACE PULSE</span><h3>Operations snapshot</h3><p>Current totals reported by SEAON ERP.</p></div><span class="seaon-pulse-mark"><i></i> LIVE</span></div>
+            <div class="seaon-workload-list">${[{label:"Orders in workflow",value:Number(d.orders_pending||0),tone:"blue"},{label:"Active production",value:Number(d.production_active||0),tone:"violet"},{label:"Completed orders",value:Number(d.orders_completed||0),tone:"green"},{label:"Warehouse movements",value:Number(d.warehouse_queue||0),tone:"amber"}].map(item=>{const max=Math.max(1,Number(d.orders_pending||0),Number(d.production_active||0),Number(d.orders_completed||0),Number(d.warehouse_queue||0));return `<div class="seaon-workload-row"><div><span>${esc(item.label)}</span><b>${num(item.value)}</b></div><div class="seaon-workload-track"><i class="${item.tone}" style="--workload:${Math.max(item.value?5:0,Math.round(item.value/max*100))}%"></i></div></div>`}).join("")}</div>
+          </section>
+        </div>
+
+        <section class="seaon-panel seaon-recent-panel"><div class="seaon-panel-heading"><div><span class="seaon-section-kicker">LATEST UPDATES</span><h3>Recent order activity</h3><p>Most recently created orders and their current status.</p></div><button class="seaon-panel-link" data-go="order-list" type="button">View live orders ↗</button></div><div class="seaon-activity-feed">${recentRows}</div></section>
+        <div class="seaon-dashboard-footer"><span><i></i> SEAON ERP operational dashboard</span><span>Numbers reflect the latest server response · Use ↻ to refresh</span></div>
+      </section>`;
+
+    pageEl.querySelectorAll("[data-go]").forEach(button=>button.addEventListener("click",()=>{
+      const target=button.dataset.go;
+      const nav=document.querySelector(`[data-page="${target}"]`);
+      if(nav && !nav.classList.contains("hidden")) nav.click();
+      else toast("You do not have permission to open this section.","error");
+    }));
+    pageEl.querySelectorAll(".seaon-count").forEach(node=>{
+      const target=Number(node.dataset.count||0);
+      const duration=850;
+      const started=performance.now();
+      const animate=stamp=>{
+        const progress=Math.min(1,(stamp-started)/duration);
+        const eased=1-Math.pow(1-progress,3);
+        node.textContent=num(Math.round(target*eased));
+        if(progress<1) requestAnimationFrame(animate);
+      };
+      requestAnimationFrame(animate);
+    });
   }
-  function kpi(label,value,hint,type="neutral"){return `<div class="kpi"><div class="label">${label}</div><strong class="${type==="danger"?"danger-text":""}">${num(value)}</strong><div class="hint">${hint}</div></div>`}
-  function bar(label,value,max){const pct=Math.min(100,Math.round((Number(value)/max)*100));return `<div class="bar-row"><span>${label}</span><div class="bar"><span style="width:${pct}%"></span></div><strong>${num(value)}</strong></div>`}
 
   function renderInventory(){
     const productTypes = [...new Set((state.products || []).map(p => String(p.product_type || "").trim()).filter(Boolean))].sort();
