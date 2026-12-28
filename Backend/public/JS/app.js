@@ -1191,10 +1191,6 @@ function editProduct(id) {
               : orderStatus.replaceAll("-", " ").replace(/\b\w/g, char => char.toUpperCase()) || "—";
             const productDetails = productDisplay(order, { compact: true, hideName: true, quantityWithUnit: true });
             const remaining = Math.max(0, Number(order.quantity || 0) - Number(order.dispatched_quantity || 0));
-            const productionDone = ["in-production", "packed", "dispatched"].includes(orderStatus);
-            const packedDone = ["packed", "dispatched"].includes(orderStatus);
-            const dispatchDone = orderStatus === "delivered";
-
             return `
               <tr>
                 <td class="live-order-date">${date(order.created_at)}</td>
@@ -1210,42 +1206,46 @@ function editProduct(id) {
                 <td>${badge(String(order.priority || "normal").toUpperCase())}</td>
                 ${actionColumn ? `<td class="live-order-actions">
                   ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(order.priority || "").toLowerCase() === "high")
-                    ? `<div class="live-order-action-buttons">
-                        <button type="button" class="btn btn-sm btn-outline live-order-action-btn" data-order-action="in-production" data-order-id="${order.id}" ${productionDone ? "disabled" : ""}>Start Production</button>
-                        <button type="button" class="btn btn-sm btn-outline live-order-action-btn" data-order-action="packed" data-order-id="${order.id}" ${packedDone ? "disabled" : ""}>Mark Packed</button>
-                        <button type="button" class="btn btn-sm btn-primary live-order-action-btn" data-order-action="dispatch" data-order-id="${order.id}" ${dispatchDone ? "disabled" : ""}>${remaining <= 0 && orderStatus === "dispatched" ? "Complete Delivery" : "Mark Dispatched"}</button>
-                      </div>`
+                    ? `<select class="live-order-action-select" data-order-action-select data-order-id="${order.id}" aria-label="Choose an action for ${esc(order.order_group_code || order.order_number || "this order")}">
+                        <option value="">Select action</option>
+                        <option value="in-production">Start Production</option>
+                        <option value="packed">Mark Packed</option>
+                        <option value="dispatch">Mark Dispatched</option>
+                      </select>`
                     : "—"}
                 </td>` : ""}
               </tr>`;
           }).join("")
         : `<tr><td colspan="${actionColumn ? 6 : 5}">${empty(activeTab === "delivered" ? "No delivered orders yet." : "No live orders with pending work.")}</td></tr>`;
 
-      $("#ordersRows").querySelectorAll("[data-order-action]").forEach(button => {
-        button.onclick = async () => {
-          const action = button.dataset.orderAction;
-          const orderId = button.dataset.orderId;
+      $("#ordersRows").querySelectorAll("[data-order-action-select]").forEach(select => {
+        select.onchange = async () => {
+          const action = select.value;
+          const orderId = select.dataset.orderId;
+          if (!action) return;
+          // Keep the action menu available after every operation. Users can pick
+          // the next relevant action directly without completing earlier steps.
+          select.value = "";
+          select.disabled = true;
+
           if (action === "dispatch") {
-            // Let users choose dispatch directly. If production/packing has not
-            // been recorded yet, mark the item packed first, then continue in
-            // the existing Delivery Challan workflow for quantity-safe dispatch.
             const selectedOrder = state.orders.find(item => String(item.id) === String(orderId));
             const selectedStatus = String(selectedOrder?.status || "").toLowerCase();
-            button.disabled = true;
             try {
+              // Dispatch is quantity-controlled by Delivery Challan. If the item
+              // is already ready, move it to Packed automatically and open DC.
               if (!["packed", "dispatched"].includes(selectedStatus)) {
                 await API.orders.transition(orderId, "packed");
                 state.orders = await API.orders.list();
               }
-              loadPage("delivery-challan");
+              await loadPage("delivery-challan");
             } catch (error) {
               toast(error.message, "error");
-              button.disabled = false;
+              select.disabled = false;
             }
             return;
           }
 
-          button.disabled = true;
           try {
             await API.orders.transition(orderId, action);
             toast(action === "packed" ? "Order marked as packed." : "Production started.");
@@ -1253,7 +1253,7 @@ function editProduct(id) {
             renderOrderList("live");
           } catch (error) {
             toast(error.message, "error");
-            button.disabled = false;
+            select.disabled = false;
           }
         };
       });
