@@ -218,6 +218,8 @@ const API = {
   reports: () => API.request("/reports/"),
   notifications: {
     list: () => API.request("/notifications/"),
+    savePreferences: data => API.request("/notifications/preferences/", { method: "PATCH", body: JSON.stringify(data) }),
+    preferences: () => API.request("/notifications/preferences/"),
     action: (action, id) => API.request("/notifications/", { method: "PATCH", body: JSON.stringify({ action, id }) }),
   },
   branding: {

@@ -4,6 +4,7 @@
   Each section is a small screen:
     dashboard -> inventory -> orders -> production -> BOM -> warehouse
     -> returns -> FIFO -> reports -> alerts.
+
   It uses the API functions in api.js and never talks to SQLite directly.
 */
 document.addEventListener("DOMContentLoaded", async()=>{
@@ -2012,7 +2013,7 @@ async function renderNotifications(
     searchTerm = ""
 ) {
     try {
-        const rows = await API.notifications.list();
+        const [rows, notificationPrefs] = await Promise.all([API.notifications.list(), API.notifications.preferences()]);
 
         function getLocalDate(value) {
             const d = new Date(value);
@@ -2092,6 +2093,17 @@ async function renderNotifications(
                 <div class="actions">
                     <button class="btn" data-read-all>Mark All as Read</button>
                     <button class="btn danger" data-clear-all>Clear All</button>
+                </div>
+            </div>
+
+            <div class="card notification-preferences">
+                <div class="section-head"><div><h3>My notification preferences</h3><p class="muted">Choose which priority alerts you want to receive and how long popups stay visible.</p></div></div>
+                <div class="notification-preference-controls">
+                    <label><input type="checkbox" id="prefHigh" ${notificationPrefs.high_priority_enabled?"checked":""}> High priority</label>
+                    <label><input type="checkbox" id="prefNormal" ${notificationPrefs.normal_priority_enabled?"checked":""}> Normal priority</label>
+                    <label><input type="checkbox" id="prefLow" ${notificationPrefs.low_priority_enabled?"checked":""}> Low priority</label>
+                    <label>Popup duration <select id="prefDuration">${[1,2,3,5,8,10,15,30].map(n=>`<option value="${n}" ${Number(notificationPrefs.toast_duration_seconds)===n?"selected":""}>${n} second${n===1?"":"s"}</option>`).join("")}</select></label>
+                    <button class="btn primary" id="saveNotificationPreferences">Save my preferences</button>
                 </div>
             </div>
 
@@ -2265,6 +2277,19 @@ async function renderNotifications(
             };
         });
 
+        const prefSave = pageEl.querySelector("#saveNotificationPreferences");
+        if (prefSave) prefSave.onclick = async () => {
+            try {
+                await API.notifications.savePreferences({
+                    high_priority_enabled: pageEl.querySelector("#prefHigh").checked,
+                    normal_priority_enabled: pageEl.querySelector("#prefNormal").checked,
+                    low_priority_enabled: pageEl.querySelector("#prefLow").checked,
+                    toast_duration_seconds: Number(pageEl.querySelector("#prefDuration").value)
+                });
+                toast("Notification preferences saved.", "success");
+            } catch (e) { toast(e.message, "error"); }
+        };
+
     } catch (e) {
         toast(e.message, "error");
         console.error("Notification error:", e);
@@ -2372,34 +2397,59 @@ function select(label, name, values = []) {
   // Open the first module this user is allowed to access.
   if (state.page) loadPage(state.page);
 
-  // Lightweight cross-user live refresh: only reload the active screen when a new,
-  // role-visible notification arrives. No Delivery Challan rendering code is changed.
+  // Near-real-time cross-user refresh. Polling is kept lightweight and only
+  // reloads the currently open module after a relevant event arrives.
   let notificationCursor = 0;
   let notificationPollBusy = false;
+  const playedNotificationIds = new Set();
+  function showNotificationToast(item) {
+    const host = document.querySelector("#toastArea") || document.body;
+    const toast = document.createElement("div");
+    toast.className = `toast ${item.priority === "high" ? "error" : item.priority === "low" ? "info" : "success"} notification-event-toast`;
+    const title = document.createElement("strong"); title.textContent = item.title || "Notification";
+    const message = document.createElement("span"); message.textContent = item.message || "";
+    toast.append(title, message);
+    host.appendChild(toast);
+    const seconds = Math.max(1, Math.min(60, Number(item.toast_duration_seconds || 5)));
+    window.setTimeout(() => toast.remove(), seconds * 1000);
+  }
+  function playNotificationSound(item) {
+    if (item.tone === "silent") return;
+    if (item.audio_file) { const audio = new Audio(item.audio_file); audio.volume = item.priority === "high" ? 1 : 0.8; audio.play().catch(() => {}); return; }
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      const ctx = new AudioContextClass();
+      const urgent = item.tone === "urgent" || item.priority === "high";
+      const loud = item.tone === "alert" || urgent;
+      const oscillator = ctx.createOscillator(); const gain = ctx.createGain();
+      oscillator.type = urgent ? "sawtooth" : loud ? "square" : "sine";
+      oscillator.frequency.value = urgent ? 1120 : loud ? 880 : item.tone === "soft" ? 440 : 660;
+      gain.gain.value = urgent ? 0.16 : loud ? 0.09 : 0.045;
+      oscillator.connect(gain); gain.connect(ctx.destination); oscillator.start();
+      oscillator.stop(ctx.currentTime + (urgent ? 0.65 : 0.22)); oscillator.onended = () => ctx.close();
+    } catch (_) {}
+  }
   setInterval(async () => {
     if (notificationPollBusy || !Auth.isAuthenticated() || document.hidden) return;
     notificationPollBusy = true;
     try {
       const rows = await API.notifications.list();
       const newest = rows.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0);
-      if (notificationCursor && newest > notificationCursor) {
-        const fresh = rows.filter(item => Number(item.id) > notificationCursor);
-        const latest = fresh[0];
-        if (latest && latest.tone !== "silent") {
-          if (latest.tone === "custom" && latest.audio_file) {
-            const audio = new Audio(latest.audio_file); audio.play().catch(() => {});
-          } else {
-            try { const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (AudioContextClass) { const ctx = new AudioContextClass(); const oscillator = ctx.createOscillator(); const gain = ctx.createGain(); oscillator.type = latest.tone === "alert" ? "square" : "sine"; oscillator.frequency.value = latest.tone === "alert" ? 880 : latest.tone === "soft" ? 440 : 660; gain.gain.value = 0.045; oscillator.connect(gain); gain.connect(ctx.destination); oscillator.start(); oscillator.stop(ctx.currentTime + 0.16); oscillator.onended = () => ctx.close(); } } catch (_) {}
-          }
+      if (notificationCursor) {
+        const fresh = rows.filter(item => Number(item.id) > notificationCursor).sort((a,b)=>Number(a.id)-Number(b.id));
+        for (const item of fresh) {
+          if (playedNotificationIds.has(item.id)) continue;
+          playedNotificationIds.add(item.id); showNotificationToast(item); playNotificationSound(item);
         }
-        if (state.page) await loadPage(state.page);
+        if (fresh.length && state.page) await loadPage(state.page);
       }
       notificationCursor = Math.max(notificationCursor, newest);
       const nav = document.querySelector('[data-page="notifications"]');
       if (nav) { const unread = rows.filter(item => !item.is_read).length; let badge = nav.querySelector('.notification-count'); if (!badge) { badge = document.createElement('span'); badge.className = 'notification-count'; nav.appendChild(badge); } badge.textContent = unread ? String(unread) : ''; badge.style.display = unread ? 'inline-flex' : 'none'; }
-    } catch (_) { /* A transient poll failure must not interrupt normal screen use. */ }
+    } catch (_) { /* temporary network failures do not interrupt the ERP */ }
     finally { notificationPollBusy = false; }
-  }, 5000);
+  }, 2000);
 });
 
 
