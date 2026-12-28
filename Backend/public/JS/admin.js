@@ -34,17 +34,93 @@ document.addEventListener("DOMContentLoaded", async()=>{
       if(section==="users"){state.users=await adminAPI.users();state.roles=await adminAPI.roles();return users();}
       if(section==="roles"){[state.roles,state.permissions]=await Promise.all([adminAPI.roles(),adminAPI.permissions()]);return roles();}
       if(section==="branding")return branding(await adminAPI.branding());
-      if(section==="notifications"){[state.roles, state.permissions] = await Promise.all([adminAPI.roles(), adminAPI.permissions()]);const [rules, preferences]=await Promise.all([adminAPI.notificationRules(), API.notifications.preferences()]);return notificationSettings(rules, preferences);}
+      if(section==="notifications"){[state.roles, state.permissions] = await Promise.all([adminAPI.roles(), adminAPI.permissions()]);return notificationSettings(await adminAPI.notificationRules());}
       if(section==="stock")return stock(await adminAPI.stock());
       if(section==="audit")return audit(await adminAPI.audit());
     }catch(e){page.innerHTML=`<div class="card"><div class="error-box">${esc(e.message)}</div></div>`}
   }
 
   async function overview(){
-    const d=await adminAPI.summary();
-    page.innerHTML=`<div class="grid grid-4">${k("Users",d.users)}${k("Active Users",d.active_users)}${k("Roles",d.roles)}${k("Audit Events",d.audit_events)}</div>
-      <div class="grid grid-2" style="margin-top:16px"><div class="card"><h2>Simple admin workflow</h2><p class="muted">1. Create users → 2. Assign a role → 3. Adjust permissions → 4. Review audit logs.</p></div>
-      <div class="card"><h2>Imported stock</h2><strong style="font-size:30px">${d.stock_rows}</strong><p class="muted">Rows imported from the supplied Excel sheets.</p></div></div>`;
+    const [d, auditRows, stockRows] = await Promise.all([
+      adminAPI.summary(),
+      adminAPI.audit().catch(() => []),
+      adminAPI.stock().catch(() => [])
+    ]);
+    const audit = Array.isArray(auditRows) ? auditRows : (auditRows.results || []);
+    const stock = Array.isArray(stockRows) ? stockRows : (stockRows.results || []);
+    const active = Number(d.active_users || 0);
+    const totalUsers = Number(d.users || 0);
+    const activeRate = totalUsers ? Math.round(active / totalUsers * 100) : 0;
+    const recent = audit.slice(0, 5);
+    const recentMarkup = recent.length ? recent.map((item, index) => `
+      <div class="admin-activity-item">
+        <span class="admin-activity-dot ${index===0?'is-new':''}"></span>
+        <div class="admin-activity-copy"><strong>${esc(item.action || item.module || 'System activity')}</strong><span>${esc(item.description || `${item.module || 'Administration'} activity`)}</span><small>${item.created_at ? new Date(item.created_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}) : 'Date unavailable'} · ${esc(item.user || 'System')}</small></div>
+      </div>`).join('') : '<div class="admin-empty-state"><span>✓</span><strong>All quiet for now</strong><small>New administrative activity will appear here.</small></div>';
+    const stockCount = Number(d.stock_rows ?? stock.length ?? 0);
+    page.innerHTML = `
+      <section class="admin-overview-hero">
+        <div class="admin-hero-copy"><div class="admin-eyebrow"><span class="admin-live-dot"></span> CONTROL CENTRE <span class="admin-eyebrow-line"></span> ${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+          <h2>Good to see you, ${esc((me.full_name || me.username || 'Administrator').split(' ')[0])}<span class="admin-wave">✦</span></h2>
+          <p>Your SEAON workspace at a glance. Manage people, protect access and keep the system running smoothly.</p>
+          <div class="admin-hero-actions"><button class="btn primary" data-go="users">＋ Manage users</button><button class="btn admin-ghost-btn" data-go="roles">Review permissions&nbsp; ↗</button></div>
+        </div>
+        <div class="admin-hero-art" aria-hidden="true"><div class="admin-orbit orbit-one"></div><div class="admin-orbit orbit-two"></div><div class="admin-orbit orbit-three"></div><div class="admin-shield">S<span>✓</span></div><i class="admin-art-spark spark-one">✦</i><i class="admin-art-spark spark-two">✧</i><i class="admin-art-spark spark-three">·</i></div>
+        <div class="admin-hero-foot"><span>● SYSTEM OVERVIEW</span><span>Administration · Secure workspace</span></div>
+      </section>
+
+      <div class="admin-overview-section-head"><div><span class="admin-section-kicker">YOUR WORKSPACE</span><h2>Administration at a glance</h2><p>Key numbers to help you understand and manage your team.</p></div><span class="admin-updated-pill"><i></i> Live summary</span></div>
+      <section class="admin-overview-kpis">
+        ${adminMetric('users','♙','Team members',d.users,'Accounts registered in SEAON','users','blue')}
+        ${adminMetric('active','●','Active users',d.active_users,`${activeRate}% of registered accounts active`,'users','green')}
+        ${adminMetric('roles','⚿','Access roles',d.roles,'Role-based access groups','roles','violet')}
+        ${adminMetric('audit','◷','Audit events',d.audit_events,'Recorded system activities','audit','amber')}
+      </section>
+
+      <section class="admin-overview-lower">
+        <article class="admin-overview-panel admin-workflow-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">GETTING STARTED</span><h3>A simple admin workflow</h3><p>Four steps to keep your workspace organised and secure.</p></div><span class="admin-panel-icon">✧</span></div>
+          <div class="admin-workflow-steps">
+            <button class="admin-workflow-step" data-go="users"><span class="admin-step-number">01</span><span class="admin-step-icon">♙</span><span class="admin-step-text"><strong>Create users</strong><small>Add your team to SEAON</small></span><b>↗</b></button>
+            <div class="admin-step-connector"></div>
+            <button class="admin-workflow-step" data-go="roles"><span class="admin-step-number">02</span><span class="admin-step-icon">⚿</span><span class="admin-step-text"><strong>Assign roles</strong><small>Give each person a role</small></span><b>↗</b></button>
+            <div class="admin-step-connector"></div>
+            <button class="admin-workflow-step" data-go="roles"><span class="admin-step-number">03</span><span class="admin-step-icon">◇</span><span class="admin-step-text"><strong>Set permissions</strong><small>Control what users can access</small></span><b>↗</b></button>
+            <div class="admin-step-connector"></div>
+            <button class="admin-workflow-step" data-go="audit"><span class="admin-step-number">04</span><span class="admin-step-icon">☷</span><span class="admin-step-text"><strong>Review activity</strong><small>Track important system changes</small></span><b>↗</b></button>
+          </div>
+        </article>
+        <article class="admin-overview-panel admin-security-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">ACCESS HEALTH</span><h3>Your team, protected</h3><p>A quick view of account activity and access structure.</p></div><span class="admin-panel-icon security-icon">♧</span></div>
+          <div class="admin-security-score"><div class="admin-score-ring" style="--score:${activeRate}%"><div><strong>${activeRate}%</strong><small>ACTIVE</small></div></div><div><strong>${active} of ${totalUsers} accounts active</strong><p>Active account ratio across your workspace.</p><button class="admin-inline-link" data-go="users">View team members <span>→</span></button></div></div>
+          <div class="admin-security-stats"><div><span>Defined roles</span><strong>${Number(d.roles||0).toLocaleString('en-IN')}</strong></div><div><span>Audit records</span><strong>${Number(d.audit_events||0).toLocaleString('en-IN')}</strong></div></div>
+        </article>
+      </section>
+
+      <section class="admin-overview-bottom">
+        <article class="admin-overview-panel admin-activity-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">RECENT CHANGES</span><h3>Latest admin activity</h3><p>A quick audit trail of recent actions in your workspace.</p></div><button class="admin-text-button" data-go="audit">View audit log&nbsp; →</button></div><div class="admin-activity-list">${recentMarkup}</div></article>
+        <article class="admin-overview-panel admin-stock-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">DATA MANAGEMENT</span><h3>Imported stock records</h3><p>Spreadsheet records available for traceability.</p></div><span class="admin-stock-icon">▦</span></div><div class="admin-stock-total"><strong>${stockCount.toLocaleString('en-IN')}</strong><span>rows imported</span></div><div class="admin-stock-progress"><span></span></div><div class="admin-stock-note"><span>✓</span> Import history is available in your admin workspace.</div><button class="admin-stock-button" data-go="stock">Explore imported stock <b>↗</b></button></article>
+      </section>
+      <div class="admin-overview-footer"><span>SEAON ADMINISTRATION</span><span>People · Permissions · Accountability</span></div>`;
+
+    page.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => {
+      const target = button.dataset.go;
+      document.querySelectorAll('#adminNav .nav-item').forEach(item => item.classList.toggle('active', item.dataset.section === target));
+      load(target);
+    }));
+    page.querySelectorAll('[data-count]').forEach(node => {
+      const target = Number(node.dataset.count || 0);
+      const start = performance.now();
+      const duration = 850;
+      const tick = now => {
+        const progress = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        node.textContent = Math.round(target * eased).toLocaleString('en-IN');
+        if (progress < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+  function adminMetric(icon, symbol, label, value, note, section, tone){
+    return `<button class="admin-metric-card metric-${tone}" data-go="${section}"><span class="admin-metric-top"><span class="admin-metric-icon">${symbol}</span><span class="admin-metric-arrow">↗</span></span><span class="admin-metric-label">${label}</span><strong data-count="${Number(value||0)}">0</strong><small>${note}</small><span class="admin-metric-bottom"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button>`;
   }
   function k(label,v){return `<div class="kpi"><div class="label">${label}</div><strong>${Number(v||0).toLocaleString("en-IN")}</strong></div>`}
 
@@ -66,7 +142,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   }
 
 
-  async function notificationSettings(rules, preferences){
+  async function notificationSettings(rules){
     const roleChoices=[...new Set(["office","factory", ...state.roles.map(role=>role.name)])];
     const sounds=[
       ["", "Use tone only"],
@@ -80,16 +156,6 @@ document.addEventListener("DOMContentLoaded", async()=>{
     ];
     const toneOptions=[ ["silent","Silent"],["soft","Soft"],["default","Normal"],["alert","Loud alert"],["urgent","Emergency / very loud"],["custom","Custom / preset audio"] ];
     page.innerHTML=`<div class="section-head"><div><h2>Notification settings</h2><p class="muted">Choose recipients, expiry time in seconds, sounds and priority behaviour for every event.</p></div></div>
-      <section class="card notification-preferences admin-user-notification-preferences">
-        <div class="section-head"><div><h3>My notification preferences</h3><p class="muted">Personal settings for the currently signed-in administrator.</p></div></div>
-        <div class="notification-preference-controls">
-          <label><input type="checkbox" id="adminPrefHigh" ${preferences.high_priority_enabled?"checked":""}> High priority</label>
-          <label><input type="checkbox" id="adminPrefNormal" ${preferences.normal_priority_enabled?"checked":""}> Normal priority</label>
-          <label><input type="checkbox" id="adminPrefLow" ${preferences.low_priority_enabled?"checked":""}> Low priority</label>
-          <label>Popup duration <select id="adminPrefDuration">${[1,2,3,5,8,10,15,30].map(n=>`<option value="${n}" ${Number(preferences.toast_duration_seconds)===n?"selected":""}>${n} second${n===1?"":"s"}</option>`).join("")}</select></label>
-          <button type="button" class="btn primary" id="saveAdminNotificationPreferences">Save my preferences</button>
-        </div>
-      </section>
       <div class="notification-settings-grid">${rules.map(r=>`<section class="card notification-rule-card" data-rule="${esc(r.event)}">
         <div class="notification-rule-heading"><div><span class="notification-event-icon">●</span><div><h3>${esc(r.label)}</h3><small>${esc(r.section)}</small></div></div><label class="notification-toggle"><input type="checkbox" data-enabled ${r.enabled?"checked":""}><span>Enabled</span></label></div>
         <div class="notification-rule-fields"><div class="notification-field"><label>Who receives it?</label><div class="notification-recipient-list">${roleChoices.map(role=>`<label><input type="checkbox" data-role="${esc(role)}" ${r.recipient_roles.includes(role)?"checked":""}> ${esc(role)}</label>`).join("")}</div></div>
@@ -99,7 +165,6 @@ document.addEventListener("DOMContentLoaded", async()=>{
         <div class="notification-field"><label>Upload custom audio (max 5 MB)</label><input type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" data-audio><small class="muted" data-audio-status>${r.audio_file?"Custom audio is uploaded":"MP3, WAV, OGG or M4A"}</small></div>
         <div class="notification-priority-grid"><div><label>High priority</label><select data-high>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.high_priority_tone||"urgent")===v?"selected":""}>${l}</option>`).join("")}</select></div><div><label>Normal priority</label><select data-normal>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.normal_priority_tone||"default")===v?"selected":""}>${l}</option>`).join("")}</select></div><div><label>Low priority</label><label class="notification-low-toggle"><input type="checkbox" data-low-enabled ${r.low_priority_enabled!==false?"checked":""}> Send low-priority alerts</label><select data-low>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.low_priority_tone||"soft")===v?"selected":""}>${l}</option>`).join("")}</select></div></div>
       </div></section>`).join("")}</div><div class="notification-save-bar"><button class="btn primary" id="saveNotificationRules">Save Notification Settings</button></div>`;
-    page.querySelector("#saveAdminNotificationPreferences").onclick=async()=>{try{await API.notifications.savePreferences({high_priority_enabled:page.querySelector("#adminPrefHigh").checked,normal_priority_enabled:page.querySelector("#adminPrefNormal").checked,low_priority_enabled:page.querySelector("#adminPrefLow").checked,toast_duration_seconds:Number(page.querySelector("#adminPrefDuration").value)});toast("My notification preferences saved.");}catch(e){toast(e.message,"error");}};
     page.querySelectorAll("[data-preview]").forEach(button=>button.onclick=()=>{const url=button.closest("[data-rule]").querySelector("[data-preset]").value;if(!url){toast("Choose a pre-stored sound first.","error");return;}const audio=new Audio(url);audio.play().catch(()=>toast("Browser blocked audio preview. Click the button again.","error"));});
     page.querySelectorAll("[data-audio]").forEach(input=>input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(file.size>5*1024*1024){toast("Choose an audio file smaller than 5 MB.","error");input.value="";return;}const row=input.closest("[data-rule]");try{const result=await adminAPI.uploadNotificationAudio(row.dataset.rule,file);row.querySelector("[data-audio-status]").textContent="Custom audio uploaded successfully";toast("Notification audio uploaded.");}catch(e){toast(e.message,"error");input.value="";}});
     page.querySelector("#saveNotificationRules").onclick=async()=>{const data=[...page.querySelectorAll("[data-rule]")].map(row=>({event:row.dataset.rule,recipient_roles:[...row.querySelectorAll("[data-role]:checked")].map(x=>x.dataset.role),duration_seconds:Number(row.querySelector("[data-duration]").value||0),tone:row.querySelector("[data-tone]").value,preset_sound:row.querySelector("[data-preset]").value,high_priority_tone:row.querySelector("[data-high]").value,normal_priority_tone:row.querySelector("[data-normal]").value,low_priority_tone:row.querySelector("[data-low]").value,low_priority_enabled:row.querySelector("[data-low-enabled]").checked,enabled:row.querySelector("[data-enabled]").checked}));try{await adminAPI.saveNotificationRules(data);toast("Notification settings saved.");load("notifications");}catch(e){toast(e.message,"error")}};
