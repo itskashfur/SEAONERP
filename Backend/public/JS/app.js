@@ -397,7 +397,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
         if(inventoryCan("inventory.product.edit")) actions.push(`<button class="btn small" data-edit-product="${i.product}">Edit</button>`);
         if(inventoryCan("inventory.product.delete")) actions.push(`<button class="btn small danger" data-delete-product="${i.product}">Delete</button>`);
         const actionCell=inventoryCan("inventory.adjust")||inventoryCan("inventory.product.edit")||inventoryCan("inventory.product.delete")?`<td>${actions.length?`<div class="actions">${actions.join("")}</div>`:"—"}</td>`:"";
-        return `<tr><td>${productDisplay(i)}</td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td>${actionCell}</tr>`;
+        return `<tr><td>${productDisplay(i,{hideThickness:true})}</td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td>${actionCell}</tr>`;
       }).join(""):`<tr><td colspan="${inventoryCan("inventory.adjust")||inventoryCan("inventory.product.edit")||inventoryCan("inventory.product.delete")?6:5}">${empty()}</td></tr>`;
       $("#inventoryRows").querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));
       $("#inventoryRows").querySelectorAll("[data-edit-product]").forEach(b=>b.onclick=()=>editProduct(b.dataset.editProduct));
@@ -487,10 +487,10 @@ document.addEventListener("DOMContentLoaded", async()=>{
 
   function showInventoryImportPreview(kind, rows, errors, fileName){
     const columns=kind==="products"
-      ? [["name","Product Name"],["product_type","Type"],["quantity","Quantity"],["unit","Unit"],["minimum_stock","Minimum Stock"],["liner_type","Liner Type"],["thickness","Thickness"],["size","Size"],["color","Color"],["location","Location"]]
+      ? [["name","Product Name"],["product_type","Type"],["quantity","Quantity"],["unit","Unit"],["minimum_stock","Minimum Stock"],["liner_type","Liner Type"],["size","Size"],["color","Color"],["location","Location"]]
       : [["name","Product Name"],["quantity","Received Qty"],["vendor","Vendor"],["batch_code","Batch Code"],["unit_cost","Unit Cost"],["received_date","Received Date"],["expiry_date","Expiry Date"],["reference","Reference"]];
     const sourceKeys=[...new Set(rows.flatMap(row=>Object.keys(row.source_data||{})))];
-    const sourceColumns=sourceKeys.map(key=>[`source_data.${key}`,key.replace(/_/g," ").replace(/\b\w/g,char=>char.toUpperCase())]);
+    const sourceColumns=sourceKeys.filter(key=>!(kind==="products" && key.toLowerCase()==="thickness")).map(key=>[`source_data.${key}`,key.replace(/_/g," ").replace(/\b\w/g,char=>char.toUpperCase())]);
     const allColumns=[...columns,...sourceColumns.filter(([key])=>!columns.some(([known])=>known===key))];
     const rowsHtml=rows.map((row,index)=>`<tr data-import-row="${index}">${allColumns.map(([key,label])=>{const value=key.startsWith("source_data.")?(row.source_data||{})[key.slice(12)]??"":row[key]??"";return `<td><input class="import-preview-input" data-row="${index}" data-field="${key}" aria-label="${label} row ${index+1}" value="${esc(value)}"></td>`;}).join("")}</tr>`).join("");
     const issueHtml="";
@@ -570,7 +570,7 @@ function productFormMarkup(product = {}) {
   return `
     <form id="productForm" class="form-grid product-modal-form">
 
-      <div class="field">
+      <div class="field inventory-identity-field">
         <label>Item Name</label>
         <input
           type="text"
@@ -583,7 +583,7 @@ function productFormMarkup(product = {}) {
 
       <input type="hidden" name="sku" value="${esc(product.sku || "")}">
 
-      <div class="field">
+      <div class="field inventory-identity-field">
         <label>Type</label>
         <input type="text" name="product_type" list="inventoryProductTypes" placeholder="Select or enter product type" value="${esc(product.product_type || "")}" required>
         <datalist id="inventoryProductTypes">
@@ -638,17 +638,6 @@ function productFormMarkup(product = {}) {
 
       <input type="hidden" name="location" value="${esc(product.location || "")}">
 
-      <div class="field">
-        <label>Thickness (mm)</label>
-        <input
-          type="number"
-          name="thickness"
-          min="0"
-          step="any"
-          placeholder="Enter thickness"
-          value="${product.thickness ?? ""}"
-        >
-      </div>
 
       <div class="field">
         <label>Size</label>
@@ -701,7 +690,6 @@ function addProduct() {
     data.sku = data.sku || `SEA-${Date.now()}`;
     data.location = data.location || "";
 
-    data.thickness = data.thickness !== "" ? Number(data.thickness) : null;
     data.size = data.size || "";
     data.color = data.color || "";
 
@@ -759,7 +747,6 @@ function editProduct(id) {
     "quantity",
     "minimum_stock",
     "location",
-    "thickness",
     "size",
     "color",
     "liner_type"
@@ -778,7 +765,6 @@ function editProduct(id) {
     data.minimum_stock = Number(data.minimum_stock || 0);
     data.product_type = String(data.product_type || "").trim().toLowerCase().replace(/\s+/g, "-");
 
-    data.thickness = data.thickness !== "" ? Number(data.thickness) : null;
     data.size = data.size || "";
     data.color = data.color || "";
 
@@ -2013,7 +1999,7 @@ async function renderNotifications(
     searchTerm = ""
 ) {
     try {
-        const [rows, notificationPrefs] = await Promise.all([API.notifications.list(), API.notifications.preferences()]);
+        const rows = await API.notifications.list();
 
         function getLocalDate(value) {
             const d = new Date(value);
@@ -2096,16 +2082,6 @@ async function renderNotifications(
                 </div>
             </div>
 
-            <div class="card notification-preferences">
-                <div class="section-head"><div><h3>My notification preferences</h3><p class="muted">Choose which priority alerts you want to receive and how long popups stay visible.</p></div></div>
-                <div class="notification-preference-controls">
-                    <label><input type="checkbox" id="prefHigh" ${notificationPrefs.high_priority_enabled?"checked":""}> High priority</label>
-                    <label><input type="checkbox" id="prefNormal" ${notificationPrefs.normal_priority_enabled?"checked":""}> Normal priority</label>
-                    <label><input type="checkbox" id="prefLow" ${notificationPrefs.low_priority_enabled?"checked":""}> Low priority</label>
-                    <label>Popup duration <select id="prefDuration">${[1,2,3,5,8,10,15,30].map(n=>`<option value="${n}" ${Number(notificationPrefs.toast_duration_seconds)===n?"selected":""}>${n} second${n===1?"":"s"}</option>`).join("")}</select></label>
-                    <button class="btn primary" id="saveNotificationPreferences">Save my preferences</button>
-                </div>
-            </div>
 
             <div class="card notification-filters">
 
@@ -2277,19 +2253,6 @@ async function renderNotifications(
             };
         });
 
-        const prefSave = pageEl.querySelector("#saveNotificationPreferences");
-        if (prefSave) prefSave.onclick = async () => {
-            try {
-                await API.notifications.savePreferences({
-                    high_priority_enabled: pageEl.querySelector("#prefHigh").checked,
-                    normal_priority_enabled: pageEl.querySelector("#prefNormal").checked,
-                    low_priority_enabled: pageEl.querySelector("#prefLow").checked,
-                    toast_duration_seconds: Number(pageEl.querySelector("#prefDuration").value)
-                });
-                toast("Notification preferences saved.", "success");
-            } catch (e) { toast(e.message, "error"); }
-        };
-
     } catch (e) {
         toast(e.message, "error");
         console.error("Notification error:", e);
@@ -2451,9 +2414,3 @@ function select(label, name, values = []) {
     finally { notificationPollBusy = false; }
   }, 2000);
 });
-
-
-
-
-
-
