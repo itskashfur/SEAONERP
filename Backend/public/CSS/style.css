@@ -4057,3 +4057,25 @@ body:has(#adminNav) .sidebar-bottom {
 .notification-recipient-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;max-height:128px;overflow:auto;padding:9px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}.notification-recipient-list label{font-size:12px;color:#475569;display:flex;align-items:center;gap:6px}.notification-inline{display:flex;align-items:center;gap:8px}.notification-inline input{max-width:110px}.notification-inline span{font-size:11px;color:#64748b}.notification-field input[type=file]{font-size:12px;max-width:100%}.notification-priority-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:13px;border-radius:12px;background:#f1f5fb}.notification-priority-grid>div{display:flex;flex-direction:column;gap:7px}.notification-save-bar{position:sticky;bottom:0;z-index:4;display:flex;justify-content:flex-end;padding:13px 0;background:linear-gradient(transparent,#f5f7fb 25%)}
 .notification-preferences{margin-bottom:14px;padding:17px 20px}.notification-preference-controls{display:flex;align-items:center;flex-wrap:wrap;gap:16px}.notification-preference-controls>label{display:flex;align-items:center;gap:7px;font-size:13px;color:#334155}.notification-preference-controls select{width:auto;min-width:125px}.notification-event-toast{display:flex;flex-direction:column;gap:4px;max-width:min(420px,calc(100vw - 32px));padding:13px 16px;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.2);animation:notificationToastIn .2s ease-out}.notification-event-toast strong{font-size:13px}.notification-event-toast span{font-size:12px;line-height:1.4}.notification-event-toast.error{border-left:4px solid #dc2626}.notification-event-toast.success{border-left:4px solid #16a34a}.notification-event-toast.info{border-left:4px solid #2563eb}@keyframes notificationToastIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:760px){.notification-settings-grid{grid-template-columns:1fr}.notification-rule-fields{grid-template-columns:1fr}.notification-priority-grid{grid-template-columns:1fr}.notification-preference-controls{align-items:flex-start;flex-direction:column}}
+
+
+/* Inventory product identity fields use the same control sizing as Unit. */
+.modal.inventory-product-modal .inventory-identity-field input,
+.modal.inventory-product-modal .inventory-identity-field select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--gray-300, #d1d5db);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--gray-900, #111827);
+  font: inherit;
+  box-sizing: border-box;
+}
+.modal.inventory-product-modal .inventory-identity-field input:focus,
+.modal.inventory-product-modal .inventory-identity-field select:focus {
+  outline: none;
+  border-color: var(--primary, #2563eb);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+}
+.admin-user-notification-preferences { margin: 0 0 16px; }
