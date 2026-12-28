@@ -11,22 +11,38 @@ DEFAULT_NOTIFICATION_RULES = [
     ("return_created", "Return requested", "returns", ["sales", "warehouse", "admin", "super-admin"]),
     ("return_updated", "Return updated", "returns", ["sales", "warehouse", "admin", "super-admin"]),
     ("stock_updated", "Stock updated", "inventory", ["warehouse", "inventory", "admin", "super-admin"]),
+    ("user_login", "User logged in", "audit", ["admin", "super-admin"]),
+    ("user_logout", "User logged out", "audit", ["admin", "super-admin"]),
 ]
 
 def ensure_notification_rules():
     for event, label, section, roles in DEFAULT_NOTIFICATION_RULES:
-        NotificationRule.objects.get_or_create(event=event, defaults={"label": label, "section": section, "recipient_roles": roles})
+        NotificationRule.objects.get_or_create(event=event, defaults={"label": label, "section": section, "recipient_roles": roles, "duration_seconds": 86400})
 
-def create_event_notification(event, title, message, kind="info"):
-    """Create a notification only for configured recipient roles and section."""
+def create_event_notification(event, title, message, kind="info", priority="normal"):
+    """Create role-routed notifications using admin rules and order priority."""
     ensure_notification_rules()
     rule = NotificationRule.objects.filter(event=event, enabled=True).first()
     if not rule:
         return None
-    expires = timezone.now() + timedelta(minutes=max(1, rule.duration_minutes)) if rule.duration_minutes else None
-    return Notification.objects.create(title=title, message=message, kind=kind,
-        section=rule.section, event=event, recipient_roles=rule.recipient_roles or [], expires_at=expires,
-        tone=rule.tone, audio_file=rule.audio_file)
+    priority = priority if priority in {"high", "normal", "low"} else "normal"
+    if priority == "high":
+        tone = rule.high_priority_tone or "urgent"
+    elif priority == "low":
+        if not rule.low_priority_enabled:
+            return None
+        tone = rule.low_priority_tone or "soft"
+    else:
+        tone = rule.normal_priority_tone or rule.tone or "default"
+    # Explicit custom audio takes precedence for normal events; priority tones can
+    # still override it when the administrator selected a stronger alert.
+    if priority == "normal" and ((rule.tone == "custom" and rule.audio_file) or rule.preset_sound):
+        tone = "custom"
+    expires = timezone.now() + timedelta(seconds=max(1, rule.duration_seconds)) if rule.duration_seconds else None
+    return Notification.objects.create(
+        title=title, message=message, kind=kind, section=rule.section, event=event,
+        recipient_roles=rule.recipient_roles or [], expires_at=expires, tone=tone,
+        audio_file=(rule.audio_file or rule.preset_sound) if tone == "custom" else "", priority=priority)
 
 # BUSINESS SERVICES: stock changes and other operations live here so views stay simple.
 from django.db import transaction

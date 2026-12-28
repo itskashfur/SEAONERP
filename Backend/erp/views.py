@@ -17,6 +17,7 @@ from .permissions import RolePermission, user_can
 from .services import create_product,adjust_stock,receive_stock,consume_fifo,stock_health,complete_production,order_availability,consume_order_stock,create_order_workflow
 from .notifications import enqueue_order_notifications, create_event_notification
 from django.db import transaction
+from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
@@ -77,6 +78,7 @@ def login(request):
             token_hash=hashlib.sha256(refresh.encode()).hexdigest(),
             expires_at=timezone.now()+timedelta(days=14),
         )
+        create_event_notification("user_login", "User logged in", f"{user.get_full_name() or user.username} signed in.", "info")
         return Response({
             "access":access_token(user),
             "refresh":refresh,
@@ -103,6 +105,7 @@ def refresh(request):
 @api_view(["POST"])
 def logout(request):
     """Revoke outstanding refresh tokens for the signed-in user."""
+    create_event_notification("user_logout", "User logged out", f"{request.user.get_full_name() or request.user.username} signed out.", "info")
     RefreshToken.objects.filter(user=request.user,revoked=False).update(revoked=True)
     return Response({"ok":True})
 
@@ -348,7 +351,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         email_details=(f"CC Emails: {', '.join(vendor_emails) or 'Not Provided'}; "
                        f"Customer Email: {order.customer_email or 'Not Provided'}")
         create_event_notification("order_reposted" if repost_source else "order_created", "Order re-posted" if repost_source else "New order received",
-            f"{order.order_group_code or order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}", "order")
+            f"{order.order_group_code or order.order_number} is awaiting acceptance. Customer: {order.customer_name}. {email_details}", "order", priority=getattr(order, "priority", "normal"))
         record_audit(self.request,"order.created","Orders",f"Created {order.order_group_code or order.order_number}; awaiting acceptance; {email_details}")
         if order.customer_email or order.vendor_emails or order.vendor_whatsapp:
             transaction.on_commit(lambda order_id=order.pk: enqueue_order_notifications(order_id))
@@ -393,7 +396,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.save(update_fields=["inventory_linked", "received_status"])
         order.refresh_from_db()
         acceptance_mode = "with inventory" if link_inventory else "without inventory"
-        create_event_notification("order_accepted", "Order accepted", f"{order.order_group_code or order.order_number} was accepted {acceptance_mode} and moved to Orders.", "success")
+        create_event_notification("order_accepted", "Order accepted", f"{order.order_group_code or order.order_number} was accepted {acceptance_mode} and moved to Orders.", "success", priority=getattr(order, "priority", "normal"))
         record_audit(request,"order.accepted","Orders",f"Accepted {order.order_group_code or order.order_number} {acceptance_mode}")
         return Response(self.get_serializer(order).data)
 
@@ -410,7 +413,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.received_status = "rejected"
         order.rejection_reason = reason
         order.save(update_fields=["status", "received_status", "rejection_reason"])
-        create_event_notification("order_rejected", "Order rejected", f"{order.order_group_code or order.order_number} was rejected. Reason: {reason}", "warning")
+        create_event_notification("order_rejected", "Order rejected", f"{order.order_group_code or order.order_number} was rejected. Reason: {reason}", "warning", priority=getattr(order, "priority", "normal"))
         record_audit(request, "order.rejected", "Received Orders", f"Rejected {order.order_group_code or order.order_number}: {reason}")
         return Response(self.get_serializer(order).data)
 
@@ -470,7 +473,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.status=new_status
         order.save(update_fields=["status"])
         if new_status == "packed":
-            create_event_notification("order_packed", "Order packed", f"{order.order_group_code or order.order_number} status changed to packed and is ready for Delivery Challan.", "order")
+            create_event_notification("order_packed", "Order packed", f"{order.order_group_code or order.order_number} status changed to packed and is ready for Delivery Challan.", "order", priority=getattr(order, "priority", "normal"))
         record_audit(request,"order.status_changed","Orders",f"{order.order_group_code or order.order_number} -> {new_status}")
         return Response(self.get_serializer(order).data)
 
@@ -516,21 +519,54 @@ class BOMViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         self.required_permission="bom.read" if self.action in ("list","retrieve") else "bom.write"; return [RolePermission()]
 
-@api_view(["GET","PATCH"])
+@api_view(["GET", "PATCH"])
 def notifications(request):
-    if request.method=="GET":
+    from .models import NotificationPreference
+    preference, _ = NotificationPreference.objects.get_or_create(user=request.user)
+    if request.method == "GET":
         role = getattr(getattr(request.user, "profile", None), "role", "viewer")
-        rows = Notification.objects.filter(expires_at__isnull=True).order_by("-created_at") | Notification.objects.filter(expires_at__gt=timezone.now()).order_by("-created_at")
-        visible = [row for row in rows[:500] if role in (row.recipient_roles or [])][:200]
-        return Response(NotificationSerializer(visible, many=True).data)
-    action_name=request.data.get("action")
+        rows = Notification.objects.filter(
+            Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
+        ).order_by("-created_at")[:500]
+        visible = []
+        for row in rows:
+            enabled = getattr(preference, f"{row.priority}_priority_enabled", True)
+            if role in (row.recipient_roles or []) and enabled:
+                visible.append(row)
+        response = NotificationSerializer(visible, many=True).data
+        for item in response:
+            item["toast_duration_seconds"] = preference.toast_duration_seconds
+            item["tone"] = getattr(preference, f"{item['priority']}_priority_tone", item["tone"])
+        return Response(response)
+    # Keep the existing notification-center actions compatible.
+    action_name = request.data.get("action")
     role = getattr(getattr(request.user, "profile", None), "role", "viewer")
     visible_ids = [row.pk for row in Notification.objects.order_by("-created_at")[:500] if role in (row.recipient_roles or [])]
     visible = Notification.objects.filter(pk__in=visible_ids)
-    if action_name=="read_all": visible.filter(is_read=False).update(is_read=True)
-    elif action_name=="clear_all": visible.delete()
-    elif request.data.get("id"): visible.filter(pk=request.data.get("id")).update(is_read=True)
-    return Response({"ok":True})
+    if action_name == "read_all":
+        visible.filter(is_read=False).update(is_read=True)
+    elif action_name == "clear_all":
+        visible.delete()
+    elif request.data.get("id"):
+        visible.filter(pk=request.data.get("id")).update(is_read=True)
+    return Response({"ok": True})
+
+@api_view(["GET", "PATCH"])
+def notification_preferences(request):
+    from .models import NotificationPreference
+    preference, _ = NotificationPreference.objects.get_or_create(user=request.user)
+    if request.method == "PATCH":
+        for key in ("high_priority_enabled", "normal_priority_enabled", "low_priority_enabled"):
+            if key in request.data: setattr(preference, key, bool(request.data[key]))
+        if "toast_duration_seconds" in request.data:
+            preference.toast_duration_seconds = max(1, min(60, int(request.data["toast_duration_seconds"])))
+        preference.save()
+    return Response({
+        "high_priority_enabled": preference.high_priority_enabled,
+        "normal_priority_enabled": preference.normal_priority_enabled,
+        "low_priority_enabled": preference.low_priority_enabled,
+        "toast_duration_seconds": preference.toast_duration_seconds,
+    })
 
 @api_view(["GET", "PATCH"])
 def notification_rules(request):
@@ -540,13 +576,20 @@ def notification_rules(request):
     ensure_notification_rules()
     if request.method == "GET":
         return Response(list(NotificationRule.objects.order_by("id").values()))
-    rows = request.data.get("rules", [])
-    for row in rows:
+    for row in request.data.get("rules", []):
         rule = NotificationRule.objects.filter(event=row.get("event")).first()
         if not rule: continue
         rule.recipient_roles = [str(x) for x in row.get("recipient_roles", []) if str(x)]
-        rule.duration_minutes = max(0, min(525600, int(row.get("duration_minutes", 1440))))
-        rule.tone = str(row.get("tone", "default"))[:30]
+        seconds = row.get("duration_seconds")
+        if seconds is not None:
+            rule.duration_seconds = max(0, min(31536000, int(seconds)))
+            rule.duration_minutes = rule.duration_seconds // 60
+        rule.tone = str(row.get("tone", rule.tone))[:30]
+        rule.preset_sound = str(row.get("preset_sound", rule.preset_sound))[:80]
+        rule.high_priority_tone = str(row.get("high_priority_tone", "urgent"))[:30]
+        rule.normal_priority_tone = str(row.get("normal_priority_tone", "default"))[:30]
+        rule.low_priority_enabled = bool(row.get("low_priority_enabled", True))
+        rule.low_priority_tone = str(row.get("low_priority_tone", "soft"))[:30]
         rule.enabled = bool(row.get("enabled", True))
         rule.save()
     return Response(list(NotificationRule.objects.order_by("id").values()))
@@ -560,15 +603,27 @@ def notification_audio_upload(request):
     rule = NotificationRule.objects.filter(event=event).first()
     if not uploaded or not rule:
         return Response({"detail": "Select a valid event and audio file."}, status=400)
-    if uploaded.size > 5 * 1024 * 1024 or uploaded.content_type not in ("audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "audio/x-wav"):
-        return Response({"detail": "Upload an MP3, WAV, OGG or M4A audio file up to 5 MB."}, status=400)
-    from django.core.files.storage import default_storage
-    safe_name = f"notification-audio/{event}-{secrets.token_hex(4)}-{uploaded.name.rsplit('/', 1)[-1]}"
-    saved = default_storage.save(safe_name, uploaded)
-    rule.audio_file = default_storage.url(saved)
-    rule.tone = "custom"
-    rule.save(update_fields=["audio_file", "tone", "updated_at"])
-    return Response({"event": event, "audio_file": rule.audio_file})
+    if uploaded.size > 5 * 1024 * 1024:
+        return Response({"detail": "Audio file must be 5 MB or smaller."}, status=400)
+    import os, uuid
+    from pathlib import Path
+    extension = Path(uploaded.name).suffix.lower()
+    allowed = {".mp3", ".wav", ".ogg", ".m4a"}
+    if extension not in allowed:
+        return Response({"detail": "Allowed audio formats: MP3, WAV, OGG and M4A."}, status=400)
+    try:
+        from django.core.files.storage import FileSystemStorage
+        media_dir = Path(settings.MEDIA_ROOT) / "notification-audio"
+        media_dir.mkdir(parents=True, exist_ok=True)
+        storage = FileSystemStorage(location=str(settings.MEDIA_ROOT), base_url=settings.MEDIA_URL)
+        safe_name = f"notification-audio/{event}-{uuid.uuid4().hex[:10]}{extension}"
+        saved_name = storage.save(safe_name, uploaded)
+        rule.audio_file = storage.url(saved_name)
+        rule.tone = "custom"
+        rule.save(update_fields=["audio_file", "tone", "updated_at"])
+        return Response({"event": event, "audio_file": rule.audio_file})
+    except Exception as exc:
+        return Response({"detail": f"Audio upload failed: {exc.__class__.__name__}. Check MEDIA_ROOT write permissions."}, status=500)
 
 @api_view(["GET","PATCH"])
 @permission_classes([AllowAny])

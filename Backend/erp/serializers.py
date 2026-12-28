@@ -169,7 +169,7 @@ class ReturnSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
 class NotificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notification
-        fields = ["id", "title", "message", "kind", "is_read", "created_at"]
+        fields = ["id", "title", "message", "kind", "is_read", "created_at", "section", "event", "tone", "audio_file", "priority", "expires_at"]
 
 class BrandSettingsSerializer(serializers.ModelSerializer):
     class Meta:

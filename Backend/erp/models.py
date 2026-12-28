@@ -240,6 +240,7 @@ class Notification(models.Model):
     expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     tone = models.CharField(max_length=30, default="default")
     audio_file = models.CharField(max_length=500, blank=True)
+    priority = models.CharField(max_length=10, default="normal", db_index=True)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -253,10 +254,29 @@ class NotificationRule(models.Model):
     label = models.CharField(max_length=120)
     section = models.CharField(max_length=60)
     recipient_roles = models.JSONField(default=list, blank=True)
-    duration_minutes = models.PositiveIntegerField(default=1440)
+    duration_minutes = models.PositiveIntegerField(default=1440)  # legacy compatibility
+    duration_seconds = models.PositiveIntegerField(default=86400)
     tone = models.CharField(max_length=30, default="default")
+    preset_sound = models.CharField(max_length=80, blank=True)
+    high_priority_tone = models.CharField(max_length=30, default="urgent")
+    normal_priority_tone = models.CharField(max_length=30, default="default")
+    low_priority_enabled = models.BooleanField(default=True)
+    low_priority_tone = models.CharField(max_length=30, default="soft")
     audio_file = models.CharField(max_length=500, blank=True)
     enabled = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class NotificationPreference(models.Model):
+    """Per-user controls for priority-based notification delivery."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="notification_preference")
+    high_priority_enabled = models.BooleanField(default=True)
+    normal_priority_enabled = models.BooleanField(default=True)
+    low_priority_enabled = models.BooleanField(default=True)
+    high_priority_tone = models.CharField(max_length=30, default="urgent")
+    normal_priority_tone = models.CharField(max_length=30, default="default")
+    low_priority_tone = models.CharField(max_length=30, default="soft")
+    toast_duration_seconds = models.PositiveSmallIntegerField(default=5)
     updated_at = models.DateTimeField(auto_now=True)
 
 
