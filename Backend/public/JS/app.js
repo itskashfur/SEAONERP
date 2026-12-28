@@ -731,6 +731,7 @@ function editProduct(id) {
   }
 
   const m = modal("Edit Product", productFormMarkup(item));
+  m.querySelector(".modal")?.classList.add("inventory-product-modal");
   const form = m.querySelector("#productForm");
 
   // Product edit permission does not silently grant stock-adjustment access.
@@ -2414,3 +2415,9 @@ function select(label, name, values = []) {
     finally { notificationPollBusy = false; }
   }, 2000);
 });
+
+
+
+
+
+
