@@ -177,79 +177,99 @@ document.addEventListener("DOMContentLoaded", async()=>{
       </option>
     `).join("");
 
-    page.innerHTML=`
-      <div class="section-head">
-        <div><h2>Users</h2><p class="muted">Create accounts and assign database-backed roles.</p></div>
-      </div>
-      <div class="card">
-        <form id="userForm" class="form-grid">
-          ${f("Full name","full_name","text","e.g. Rahul Sharma",true)}
-          ${f("Username","username","text","e.g. kashfur123",true)}
-          ${f("Temporary password","password","password","Minimum 6 characters",true)}
-          <div class="field"><label for="newUserRole">Role</label>
-            <select id="newUserRole" name="role" required>
-              ${state.roles.filter(r=>me.role==="super-admin" || r.name!=="super-admin").map(r=>`<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("")}
-            </select>
-          </div>
-          <div class="field full"><button class="btn primary" type="submit">Create User</button></div>
-        </form>
-      </div>
-      <div class="card admin-table-card" style="margin-top:16px">
-        <div class="table-wrap">
-          <table class="data-table admin-users-table">
-            <thead><tr><th>Name</th><th>Username</th><th>Assigned Role</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${state.users.map(user=>`
-                <tr>
-                  <td>${esc(user.full_name||"-")}</td>
-                  <td>${esc(user.username||user.email||"-")}</td>
-                  <td>
-                    <select class="admin-role-select" data-role-user="${user.id}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>
-                      ${roleOptions(user)}
-                    </select>
-                  </td>
-                  <td>${user.is_active?'<span class="badge success">Active</span>':'<span class="badge danger">Inactive</span>'}</td>
-                  <td class="admin-user-actions">
-                    <button class="btn small primary" data-save-role="${user.id}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>Save Role</button>
-                    ${user.id===me.id?"":`<button class="btn small" data-user="${user.id}" data-active="${user.is_active}">${user.is_active?"Deactivate":"Activate"}</button><button class="btn small danger" data-delete-user="${user.id}">Delete</button>`}
-                  </td>
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
+    const totalUsers = state.users.length;
+    const activeUsers = state.users.filter(user => user.is_active).length;
+    const inactiveUsers = totalUsers - activeUsers;
+    const roleCount = new Set(state.users.map(user => user.role).filter(Boolean)).size;
+    const initials = value => String(value || "U").trim().split(/\s+/).slice(0,2).map(part=>part[0]||"").join("").toUpperCase() || "U";
+    const roleFilterOptions = [...new Set(state.users.map(user=>user.role).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
 
-    page.querySelector("#userForm").onsubmit=async event=>{
+    page.innerHTML=`
+      <section class="admin-users-hero">
+        <div class="admin-users-hero-copy">
+          <span class="admin-users-eyebrow"><i></i> TEAM & ACCESS MANAGEMENT</span>
+          <h2>People make <span>SEAON</span> work.</h2>
+          <p>Create team accounts, assign the right role and keep access organised from one place.</p>
+          <div class="admin-users-hero-meta"><span>♙ ${totalUsers} team ${totalUsers===1?"member":"members"}</span><span>⌁ Role-based access</span><span>◉ Secure workspace</span></div>
+        </div>
+        <div class="admin-users-hero-art" aria-hidden="true"><div class="admin-users-orbit orbit-a"></div><div class="admin-users-orbit orbit-b"></div><div class="admin-users-art-core">S</div><span class="admin-users-art-chip chip-one">ACCESS</span><span class="admin-users-art-chip chip-two">TEAM</span><span class="admin-users-art-chip chip-three">✓</span></div>
+      </section>
+
+      <section class="admin-users-stats" aria-label="User summary">
+        <article class="admin-user-stat stat-total"><span class="admin-user-stat-icon">♙</span><div><small>Total members</small><strong>${totalUsers}</strong><em>Accounts in your workspace</em></div></article>
+        <article class="admin-user-stat stat-active"><span class="admin-user-stat-icon">✓</span><div><small>Active accounts</small><strong>${activeUsers}</strong><em>${totalUsers?Math.round(activeUsers/totalUsers*100):0}% of all members</em></div><span class="admin-stat-glow"></span></article>
+        <article class="admin-user-stat stat-inactive"><span class="admin-user-stat-icon">Ⅱ</span><div><small>Inactive accounts</small><strong>${inactiveUsers}</strong><em>Currently deactivated</em></div></article>
+        <article class="admin-user-stat stat-roles"><span class="admin-user-stat-icon">◇</span><div><small>Roles in use</small><strong>${roleCount}</strong><em>Distinct assigned roles</em></div></article>
+      </section>
+
+      <section class="admin-user-create-card">
+        <div class="admin-user-card-heading"><div class="admin-user-heading-icon">＋</div><div><span class="admin-section-kicker">GROW YOUR TEAM</span><h3>Create a team member</h3><p>Add an account and choose the access level it needs.</p></div><span class="admin-secure-label">⌑ Secure account setup</span></div>
+        <form id="userForm" class="admin-user-create-form">
+          <div class="field"><label for="adminUserFullName">Full name</label><input id="adminUserFullName" name="full_name" type="text" placeholder="e.g. Rahul Sharma" autocomplete="name" required></div>
+          <div class="field"><label for="adminUserUsername">Username</label><input id="adminUserUsername" name="username" type="text" placeholder="Choose a username" autocomplete="username" required></div>
+          <div class="field admin-password-field"><label for="adminUserPassword">Temporary password</label><div class="admin-password-wrap"><input id="adminUserPassword" name="password" type="password" placeholder="At least 6 characters" minlength="6" autocomplete="new-password" required><button type="button" class="admin-password-toggle" aria-label="Show password" aria-pressed="false">Show</button></div><small>Share the temporary password securely with the new team member.</small></div>
+          <div class="field"><label for="newUserRole">Assign role</label><select id="newUserRole" name="role" required>${state.roles.filter(r=>me.role==="super-admin" || r.name!=="super-admin").map(r=>`<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("")}</select><small>Role determines which areas they can access.</small></div>
+          <div class="admin-user-form-footer"><span><i></i> Account changes are saved to SEAON securely.</span><button class="btn primary admin-create-user-btn" type="submit"><span>＋</span> Create user <b>→</b></button></div>
+        </form>
+      </section>
+
+      <section class="admin-user-directory-card">
+        <div class="admin-user-directory-head"><div><span class="admin-section-kicker">WORKSPACE DIRECTORY</span><h3>Your team</h3><p>Manage roles and account status. Changes take effect according to the user's next request or login.</p></div><span class="admin-user-directory-count">${totalUsers} ${totalUsers===1?"member":"members"}</span></div>
+        <div class="admin-user-toolbar"><label class="admin-user-search"><span>⌕</span><input id="adminUserSearch" type="search" placeholder="Search by name or username..." aria-label="Search users"><kbd>⌘ K</kbd></label><label class="admin-user-filter"><span>Role</span><select id="adminUserRoleFilter"><option value="">All roles</option>${roleFilterOptions.map(role=>`<option value="${esc(role)}">${esc(role)}</option>`).join("")}</select></label><label class="admin-user-filter"><span>Status</span><select id="adminUserStatusFilter"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label><button type="button" class="admin-user-reset" id="adminUserReset">Reset</button></div>
+        <div class="admin-user-table-wrap"><table class="data-table admin-users-table admin-users-modern-table"><thead><tr><th>TEAM MEMBER</th><th>USERNAME</th><th>ASSIGNED ROLE</th><th>ACCOUNT STATUS</th><th>MANAGE</th></tr></thead><tbody id="adminUsersBody">
+          ${state.users.map(user=>`
+            <tr data-user-row data-name="${esc((user.full_name||"").toLowerCase())}" data-username="${esc((user.username||user.email||"").toLowerCase())}" data-role="${esc(user.role||"")}" data-status="${user.is_active?"active":"inactive"}">
+              <td><div class="admin-user-identity"><span class="admin-user-avatar">${esc(initials(user.full_name||user.username))}</span><span><strong>${esc(user.full_name||"Unnamed user")}</strong><small>${String(user.id)===String(me.id)?"You · Signed in account":"SEAON team member"}</small></span></div></td>
+              <td><span class="admin-user-username">${esc(user.username||user.email||"—")}</span></td>
+              <td><select class="admin-role-select admin-user-role-select" data-role-user="${esc(user.id)}" aria-label="Role for ${esc(user.full_name||user.username)}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>${roleOptions(user)}</select></td>
+              <td>${user.is_active?'<span class="admin-user-status is-active"><i></i> Active</span>':'<span class="admin-user-status is-inactive"><i></i> Inactive</span>'}</td>
+              <td><div class="admin-user-row-actions"><button class="btn small primary" data-save-role="${esc(user.id)}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>Save role</button>${String(user.id)===String(me.id)?'<span class="admin-you-label">Your account</span>':`<button class="btn small admin-user-state-btn" data-user="${esc(user.id)}" data-active="${user.is_active}">${user.is_active?"Deactivate":"Activate"}</button><button class="btn small danger" data-delete-user="${esc(user.id)}">Delete</button>`}</div></td>
+            </tr>`).join("")}
+        </tbody></table><div class="admin-user-no-results" id="adminUserNoResults" hidden><span>⌕</span><strong>No matching team members</strong><small>Try another name, role or account status.</small></div></div>
+        <div class="admin-user-table-foot"><span id="adminUserResultCount">Showing ${totalUsers} of ${totalUsers} members</span><span>🔒 Role changes are protected by your admin permissions.</span></div>
+      </section>`;
+
+    const form=page.querySelector("#userForm");
+    form.onsubmit=async event=>{
       event.preventDefault();
-      const data=Object.fromEntries(new FormData(event.target));
+      const submit=form.querySelector("[type=submit]");
+      const data=Object.fromEntries(new FormData(form));
+      submit.disabled=true;submit.classList.add("is-loading");
       try { await adminAPI.createUser(data); toast("User created and role assigned."); await load("users"); }
-      catch(error){ toast(error.message,"error"); }
+      catch(error){ toast(error.message,"error");submit.disabled=false;submit.classList.remove("is-loading"); }
     };
 
-    page.querySelectorAll("[data-save-role]").forEach(button=>button.onclick=async()=>{
-      const userId=button.dataset.saveRole;
-      const select=page.querySelector(`[data-role-user="${userId}"]`);
-      if(!select) return;
-      button.disabled=true;
-      try {
-        await adminAPI.updateUser(userId,{role:select.value});
-        toast("User role updated. New permissions will be loaded from the database on the user's next request/login.");
-        await load("users");
-      } catch(error){ toast(error.message,"error"); button.disabled=false; }
-    });
+    const passwordInput=page.querySelector("#adminUserPassword");
+    page.querySelector(".admin-password-toggle").onclick=event=>{const button=event.currentTarget;const visible=passwordInput.type==="password";passwordInput.type=visible?"text":"password";button.textContent=visible?"Hide":"Show";button.setAttribute("aria-label",visible?"Hide password":"Show password");button.setAttribute("aria-pressed",String(visible));};
 
+    const search=page.querySelector("#adminUserSearch"),roleFilter=page.querySelector("#adminUserRoleFilter"),statusFilter=page.querySelector("#adminUserStatusFilter");
+    const applyUserFilters=()=>{
+      const term=search.value.trim().toLowerCase();let visible=0;
+      page.querySelectorAll("[data-user-row]").forEach(row=>{const matchesText=!term||row.dataset.name.includes(term)||row.dataset.username.includes(term);const matchesRole=!roleFilter.value||row.dataset.role===roleFilter.value;const matchesStatus=!statusFilter.value||row.dataset.status===statusFilter.value;const show=matchesText&&matchesRole&&matchesStatus;row.hidden=!show;if(show)visible++;});
+      page.querySelector("#adminUserResultCount").textContent=`Showing ${visible} of ${totalUsers} ${totalUsers===1?"member":"members"}`;
+      page.querySelector("#adminUserNoResults").hidden=visible!==0;
+    };
+    [search,roleFilter,statusFilter].forEach(control=>control.addEventListener("input",applyUserFilters));
+    page.querySelector("#adminUserReset").onclick=()=>{search.value="";roleFilter.value="";statusFilter.value="";applyUserFilters();search.focus();};
+
+    page.querySelectorAll("[data-save-role]").forEach(button=>button.onclick=async()=>{
+      const userId=button.dataset.saveRole;const select=page.querySelector(`[data-role-user="${CSS.escape(userId)}"]`);if(!select)return;
+      button.disabled=true;button.textContent="Saving…";
+      try {await adminAPI.updateUser(userId,{role:select.value});toast("User role updated. New permissions will be loaded from the database on the user's next request/login.");await load("users");}
+      catch(error){toast(error.message,"error");button.disabled=false;button.textContent="Save role";}
+    });
     page.querySelectorAll("[data-user]").forEach(button=>button.onclick=async()=>{
-      try {
-        await adminAPI.updateUser(button.dataset.user,{is_active:button.dataset.active!=="true"});
-        toast("User status updated.");
-        await load("users");
-      } catch(error){ toast(error.message,"error"); }
+      const deactivate=button.dataset.active==="true";
+      if(deactivate&&!confirm("Deactivate this account? The user will no longer be able to access SEAON."))return;
+      button.disabled=true;
+      try {await adminAPI.updateUser(button.dataset.user,{is_active:!deactivate});toast(deactivate?"User account deactivated.":"User account activated.");await load("users");}
+      catch(error){toast(error.message,"error");button.disabled=false;}
     });
     page.querySelectorAll("[data-delete-user]").forEach(button=>button.onclick=async()=>{
-      if(!confirm("Permanently delete this user account? This cannot be undone.")) return;
-      try { await adminAPI.deleteUser(button.dataset.deleteUser); toast("User permanently deleted."); await load("users"); }
-      catch(error){ toast(error.message,"error"); }
+      if(!confirm("Permanently delete this user account? This cannot be undone."))return;
+      button.disabled=true;
+      try {await adminAPI.deleteUser(button.dataset.deleteUser);toast("User permanently deleted.");await load("users");}
+      catch(error){toast(error.message,"error");button.disabled=false;}
     });
   }
 
