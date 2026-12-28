@@ -372,18 +372,45 @@ document.addEventListener("DOMContentLoaded", async()=>{
   }
 
   function roles() {
+    const systemRoleCount = state.roles.filter(role => role.is_system).length;
+    const customRoleCount = state.roles.length - systemRoleCount;
+    const permissionCount = state.permissions.length;
     page.innerHTML = `
-      <div class="section-head">
+      <section class="admin-roles-hero">
+        <div class="admin-roles-hero-copy">
+          <span class="admin-roles-eyebrow">ACCESS CONTROL CENTER</span>
+          <h2>Roles &amp; Permissions</h2>
+          <p>Build clear access boundaries for every team. Give people the tools they need — and nothing they don't.</p>
+          <div class="admin-roles-hero-actions">
+            <a href="#roleForm" class="admin-roles-hero-link">＋ Create a role</a>
+            <span><i></i> Permission changes are managed centrally</span>
+          </div>
+        </div>
+        <div class="admin-roles-hero-art" aria-hidden="true">
+          <div class="admin-roles-orbit orbit-one"></div><div class="admin-roles-orbit orbit-two"></div>
+          <div class="admin-roles-shield">◇<small>ACCESS</small></div>
+          <span class="admin-roles-float float-one">✓ Secure</span><span class="admin-roles-float float-two">Role based</span>
+        </div>
+      </section>
+
+      <section class="admin-roles-overview" aria-label="Role overview">
+        <article class="admin-roles-stat"><span class="admin-roles-stat-icon blue">◇</span><div><small>Total roles</small><strong>${state.roles.length}</strong><em>Available access profiles</em></div></article>
+        <article class="admin-roles-stat"><span class="admin-roles-stat-icon violet">▦</span><div><small>System roles</small><strong>${systemRoleCount}</strong><em>Built-in access profiles</em></div></article>
+        <article class="admin-roles-stat"><span class="admin-roles-stat-icon teal">✦</span><div><small>Custom roles</small><strong>${customRoleCount}</strong><em>Created for your workflow</em></div></article>
+        <article class="admin-roles-stat"><span class="admin-roles-stat-icon amber">☷</span><div><small>Available permissions</small><strong>${permissionCount}</strong><em>Individual access controls</em></div></article>
+      </section>
+
+      <div class="section-head admin-roles-section-head">
         <div>
-          <h2>Roles & Permissions</h2>
-          <p class="muted">Create roles and choose the exact actions each role can access.</p>
+          <h2>Design a role</h2>
+          <p class="muted">Start with a clear name, then select the exact permissions this role should have.</p>
         </div>
       </div>
 
       <div class="card role-create-card">
         <div class="role-form-heading">
-          <h3>Create New Role</h3>
-          <p class="muted">Choose a role name, describe its responsibility, then expand permission categories.</p>
+          <div><span class="admin-roles-section-kicker">ROLE BUILDER</span><h3>Create a new role</h3><p class="muted">Choose a name and responsibility, then open a category to select permissions.</p></div>
+          <span class="admin-roles-step-chip">01&nbsp; / &nbsp;BUILD ACCESS</span>
         </div>
 
         <form id="roleForm">
@@ -405,10 +432,10 @@ document.addEventListener("DOMContentLoaded", async()=>{
           <div class="field role-permissions-field">
             <div class="role-permissions-heading">
               <div>
-                <label>Permissions</label>
-                <small class="muted">Expand a category to select individual permissions.</small>
+                <label>Choose permissions</label>
+                <small class="muted">Open a module and tick only the actions this role should be allowed to perform.</small>
               </div>
-              <span class="role-total-selected" id="newRolePermissionTotal">0 selected</span>
+              <div class="admin-roles-permission-tools"><button type="button" class="admin-roles-text-btn" data-expand-permissions="create">Expand all</button><button type="button" class="admin-roles-text-btn" data-collapse-permissions="create">Collapse all</button><span class="role-total-selected" id="newRolePermissionTotal">0 selected</span></div>
             </div>
             ${permissionDropdowns([])}
           </div>
@@ -425,7 +452,12 @@ document.addEventListener("DOMContentLoaded", async()=>{
             <h3>Existing Roles</h3>
             <p class="muted">Review permissions and edit custom or system roles.</p>
           </div>
-          <span class="muted">${state.roles.length} roles</span>
+          <span class="admin-roles-list-total">${state.roles.length} <small>roles configured</small></span>
+        </div>
+        <div class="admin-roles-list-toolbar">
+          <label class="admin-roles-search"><span>⌕</span><input id="adminRoleSearch" type="search" placeholder="Search role or description..." aria-label="Search roles"></label>
+          <label class="admin-roles-filter"><span>Role type</span><select id="adminRoleTypeFilter"><option value="">All roles</option><option value="system">System roles</option><option value="custom">Custom roles</option></select></label>
+          <button type="button" class="admin-roles-reset" id="adminRoleReset">Reset filters</button>
         </div>
 
         <div class="table-wrap">
@@ -448,8 +480,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
                 });
 
                 return `
-                  <tr>
-                    <td><strong>${esc(role.name)}</strong></td>
+                  <tr data-admin-role-row data-role-name="${esc(String(role.name||"").toLowerCase())}" data-role-description="${esc(String(role.description||"").toLowerCase())}" data-role-type="${role.is_system ? "system" : "custom"}">
+                    <td><div class="admin-role-name-cell"><span class="admin-role-avatar">${esc(String(role.name||"R").slice(0,1).toUpperCase())}</span><strong>${esc(role.name)}</strong></div></td>
                     <td>${esc(role.description || "—")}</td>
                     <td>
                       <details class="role-row-permissions">
@@ -482,12 +514,35 @@ document.addEventListener("DOMContentLoaded", async()=>{
               }).join("")}
             </tbody>
           </table>
+          <div class="admin-roles-empty" id="adminRolesEmpty" hidden><span>⌕</span><strong>No roles found</strong><small>Try a different search or reset the role filter.</small></div>
         </div>
       </div>
     `;
 
     const roleForm = page.querySelector("#roleForm");
     bindPermissionDropdowns(roleForm);
+
+    page.querySelector('[data-expand-permissions="create"]')?.addEventListener("click", () => roleForm.querySelectorAll(".role-permission-dropdown").forEach(item => item.open = true));
+    page.querySelector('[data-collapse-permissions="create"]')?.addEventListener("click", () => roleForm.querySelectorAll(".role-permission-dropdown").forEach(item => item.open = false));
+
+    const roleSearch = page.querySelector("#adminRoleSearch");
+    const roleTypeFilter = page.querySelector("#adminRoleTypeFilter");
+    const applyRoleFilters = () => {
+      const term = String(roleSearch?.value || "").trim().toLowerCase();
+      const type = roleTypeFilter?.value || "";
+      let visible = 0;
+      page.querySelectorAll("[data-admin-role-row]").forEach(row => {
+        const matchesText = !term || row.dataset.roleName.includes(term) || row.dataset.roleDescription.includes(term);
+        const matchesType = !type || row.dataset.roleType === type;
+        row.hidden = !(matchesText && matchesType);
+        if (!row.hidden) visible++;
+      });
+      const empty = page.querySelector("#adminRolesEmpty");
+      if (empty) empty.hidden = visible !== 0;
+    };
+    roleSearch?.addEventListener("input", applyRoleFilters);
+    roleTypeFilter?.addEventListener("change", applyRoleFilters);
+    page.querySelector("#adminRoleReset")?.addEventListener("click", () => { roleSearch.value = ""; roleTypeFilter.value = ""; applyRoleFilters(); roleSearch.focus(); });
 
     const updateCreateTotal = () => {
       const total = checkedPermissionCodes(roleForm).length;
