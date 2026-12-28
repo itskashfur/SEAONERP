@@ -4156,3 +4156,81 @@ body:has(#adminNav) .sidebar-bottom {
   font-size: 12px;
 }
 .admin-user-notification-preferences { margin: 0 0 16px; }
+
+
+/* Live / Delivered Orders tabs and right-aligned filters. */
+.order-list-section > .order-section-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+.order-list-section > .order-section-tabs .tab {
+  min-width: 205px;
+  min-height: 42px;
+  padding: 8px 22px;
+  border: 1.5px solid #2563eb;
+  border-radius: 0;
+  background: #fff;
+  color: #2563eb;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color .15s ease, color .15s ease;
+}
+.order-list-section > .order-section-tabs .tab:first-child {
+  border-radius: 999px;
+}
+.order-list-section > .order-section-tabs .tab:last-child {
+  border-radius: 0;
+}
+.order-list-section > .order-section-tabs .tab.active {
+  position: relative;
+  z-index: 1;
+  color: #fff;
+  background: #2864e8;
+  border-color: #2864e8;
+  border-radius: 999px;
+}
+.order-list-section > .order-section-tabs .tab + .tab {
+  margin-left: -6px;
+}
+.order-list-section > .order-section-tabs .tab:hover:not(.active) {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.order-list-section > .filters {
+  justify-content: flex-end;
+  align-items: center;
+  margin: 0 0 15px;
+}
+.order-list-section > .filters input {
+  width: min(350px, 100%);
+  min-height: 44px;
+}
+.order-list-section > .filters select {
+  min-width: 170px;
+  min-height: 44px;
+}
+@media (max-width: 640px) {
+  .order-list-section > .order-section-tabs .tab {
+    min-width: 0;
+    flex: 1 1 50%;
+    font-size: 15px;
+    padding-inline: 12px;
+  }
+  .order-list-section > .filters {
+    justify-content: stretch;
+  }
+  .order-list-section > .filters input,
+  .order-list-section > .filters select {
+    width: 100%;
+  }
+}
