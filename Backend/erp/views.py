@@ -293,12 +293,16 @@ class OrderViewSet(viewsets.ModelViewSet):
                 visibility |= Q(received_status="rejected") | Q(status="rejected")
             if "orders.all.view" in codes:
                 visibility |= Q()
-            live_scope = bool(codes & {"orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"})
+            live_scope = bool(codes & {"orders.live.view", "orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"})
             if live_scope:
-                live = ~Q(status="pending-acceptance") & ~Q(status="rejected")
-                if "orders.manage" not in codes and "orders.view" not in codes and "orders.high_priority.manage" in codes:
+                live = ~Q(status="pending-acceptance") & ~Q(status="rejected") & ~Q(received_status="rejected") & ~Q(status="delivered")
+                if "orders.manage" not in codes and "orders.view" not in codes and "orders.live.view" not in codes and "orders.high_priority.manage" in codes:
                     live &= Q(priority__iexact="high")
                 visibility |= live
+
+            delivered_scope = bool(codes & {"orders.delivered.view", "orders.view", "orders.manage", "orders.dispatch", "orders.status.update"})
+            if delivered_scope:
+                visibility |= Q(status="delivered")
             return queryset.filter(visibility)
 
         if self.action in ("transition", "retrieve") and "orders.manage" not in codes and "orders.high_priority.manage" in codes and "orders.view" not in codes:
