@@ -364,31 +364,107 @@ window.addEventListener("seaon:data-changed",()=>refreshNotificationBadge());
   }
 
   function renderDashboard(d){
-    pageEl.innerHTML=`
-      <div class="dashboard-experience">
-      <section class="dashboard-welcome-hero"><div><span class="eyebrow">SEAON ERP · OPERATIONS CENTRE</span><h2>Your business, <em>at a glance.</em></h2><p>Monitor orders, production, inventory health and returns from one clear workspace.</p></div><span class="dashboard-hero-mark">S<span>LIVE OPERATIONS</span></span></section>
-      <div class="grid grid-4 dashboard-kpi-grid">
-        ${kpi("Orders",d.orders_total,"Total orders")}
-        ${kpi("Pending",d.orders_pending,"Need attention","warning")}
-        ${kpi("Production",d.production_active,"Active jobs")}
-        ${kpi("Low Stock",d.low_stock,"Items at/below minimum",d.low_stock?"danger":"success")}
-      </div>
-      <div class="grid grid-3" style="margin-top:16px">
-        ${kpi("Inventory Items",d.inventory_items,"Tracked products")}
-        ${kpi("Returns",d.returns_open,"Open return cases")}
-        ${kpi("FIFO Batches",d.fifo_batches,"Batches with stock")}
-      </div>
-      <div class="grid grid-2" style="margin-top:16px">
-        <div class="card"><div class="section-head"><h2>Recent Orders</h2><button class="btn small" data-go="order-list">Open Orders</button></div>${orderTable(d.recent_orders||[])}</div>
-        <div class="card"><div class="section-head"><h2>Stock Health</h2><button class="btn small" data-go="inventory">Open Inventory</button></div>
-          <div class="chart-bars">
-            ${bar("Low stock",d.stock_health?.low_stock||0,Math.max(1,d.inventory_items))}
-            ${bar("Dead stock",d.stock_health?.dead_stock||0,Math.max(1,d.inventory_items))}
-            ${bar("Near expiry",d.stock_health?.near_expiry||0,Math.max(1,d.fifo_batches))}
+    const userFirstName = (displayName || "there").trim().split(/\s+/)[0];
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+    const pending = Number(d.orders_pending || 0);
+    const active = Number(d.production_active || 0);
+    const completed = Number(d.orders_completed || 0);
+    const total = Number(d.orders_total || 0);
+    const lowStock = Number(d.low_stock || 0);
+    const openReturns = Number(d.returns_open || 0);
+    const stock = d.stock_health || {};
+    const attention = [];
+    if (pending) attention.push({tone:"amber",icon:"◷",title:`${num(pending)} orders need review`,detail:"Pending orders are waiting for the next workflow step.",action:"Review orders",page:"orders"});
+    if (lowStock) attention.push({tone:"red",icon:"!",title:`${num(lowStock)} items at or below minimum stock`,detail:"Check inventory levels before accepting more work.",action:"View inventory",page:"inventory"});
+    if (openReturns) attention.push({tone:"violet",icon:"↩",title:`${num(openReturns)} return cases are open`,detail:"Review return progress and outstanding decisions.",action:"Review returns",page:"returns"});
+    if (!attention.length) attention.push({tone:"green",icon:"✓",title:"You're all caught up",detail:"No outstanding order, stock or return alerts were reported.",action:"View orders",page:"order-list"});
+
+    const stockRows = [
+      {label:"Low stock",value:Number(stock.low_stock ?? lowStock),tone:"red",hint:"At or below minimum"},
+      {label:"Dead stock",value:Number(stock.dead_stock || 0),tone:"amber",hint:"No movement in 90 days"},
+      {label:"Near expiry",value:Number(stock.near_expiry || 0),tone:"violet",hint:"Expiry within 30 days"}
+    ];
+    const maxStock = Math.max(1,...stockRows.map(x=>x.value));
+    const pipelineRows = [
+      {label:"Orders received",value:total,tone:"blue"},
+      {label:"Awaiting action",value:pending,tone:"amber"},
+      {label:"In production",value:active,tone:"teal"},
+      {label:"Completed",value:completed,tone:"green"}
+    ];
+    const maxPipeline = Math.max(1,total,...pipelineRows.map(x=>x.value));
+    const recent = Array.isArray(d.recent_orders) ? d.recent_orders : [];
+    const updatedAt = new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"});
+
+    pageEl.innerHTML = `
+      <div class="dashboard-experience dashboard-modern">
+        <section class="dashboard-welcome-hero dashboard-hero-modern">
+          <div class="dashboard-hero-copy">
+            <span class="eyebrow"><i class="dashboard-live-dot"></i> SEAON ERP · OPERATIONS OVERVIEW</span>
+            <h2>${esc(greeting)}, ${esc(userFirstName)}.</h2>
+            <p>Here's the latest picture of your orders, production and stock. Keep every operation moving from one place.</p>
+            <div class="dashboard-hero-meta"><span>⌂ ${esc(displayRole)}</span><span>◷ Updated at ${esc(updatedAt)}</span><span class="dashboard-live-label">● Live workspace</span></div>
           </div>
-        </div>
-      </div></div>`;
-    pageEl.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{state.page=x.dataset.go;document.querySelector(`[data-page="${state.page}"]`).click()});
+          <div class="dashboard-hero-visual" aria-hidden="true">
+            <div class="dashboard-orbit orbit-a"></div><div class="dashboard-orbit orbit-b"></div>
+            <div class="dashboard-orbit-core"><b>S</b><small>SEAON</small></div>
+            <span class="dashboard-float-chip chip-orders">▤ <b>${num(total)}</b><small>Orders</small></span>
+            <span class="dashboard-float-chip chip-stock">◈ <b>${num(d.inventory_items||0)}</b><small>Items</small></span>
+          </div>
+        </section>
+
+        <section class="dashboard-section-block">
+          <div class="dashboard-section-heading"><div><span class="eyebrow">BUSINESS AT A GLANCE</span><h3>Today's operational snapshot</h3><p>Your key numbers, without the noise.</p></div><span class="dashboard-data-note">Live data from SEAON ERP</span></div>
+          <div class="dashboard-kpi-grid dashboard-kpi-grid-modern">
+            ${dashboardMetric("Total orders",total,"All recorded orders","▤","blue","orders")}
+            ${dashboardMetric("Pending orders",pending,"Waiting for action","◷","amber","orders")}
+            ${dashboardMetric("In production",active,"Active production jobs","⚙","teal","production")}
+            ${dashboardMetric("Completed orders",completed,"Marked completed","✓","green","order-list")}
+            ${dashboardMetric("Low stock items",lowStock,"Need inventory attention","!","red","inventory")}
+            ${dashboardMetric("Open returns",openReturns,"Cases not yet closed","↩","violet","returns")}
+          </div>
+        </section>
+
+        <section class="dashboard-main-grid">
+          <article class="card dashboard-attention-card">
+            <div class="dashboard-card-heading"><div class="dashboard-heading-icon attention-icon">✦</div><div><h3>Needs your attention</h3><p>Priorities that may need a quick follow-up.</p></div><span class="dashboard-count-pill">${attention.length} ${attention.length===1?"item":"items"}</span></div>
+            <div class="dashboard-attention-list">${attention.map(item=>`<div class="dashboard-attention-item"><span class="attention-marker ${item.tone}">${item.icon}</span><div class="dashboard-attention-copy"><strong>${esc(item.title)}</strong><small>${esc(item.detail)}</small></div><button class="btn small dashboard-action-btn" type="button" data-go="${item.page}">${esc(item.action)} <span>→</span></button></div>`).join("")}</div>
+          </article>
+          <article class="card dashboard-pipeline-card">
+            <div class="dashboard-card-heading"><div class="dashboard-heading-icon pipeline-icon">⌁</div><div><h3>Order pipeline</h3><p>Current workflow indicators.</p></div></div>
+            <div class="dashboard-pipeline-list">${pipelineRows.map(row=>`<div class="dashboard-pipeline-row"><div class="dashboard-pipeline-label"><span>${row.label}</span><b>${num(row.value)}</b></div><div class="dashboard-progress-track"><span class="${row.tone}" style="--progress:${Math.min(100,Math.round(row.value/maxPipeline*100))}%"></span></div></div>`).join("")}</div>
+            <div class="dashboard-pipeline-foot"><span>All recorded orders</span><strong>${num(total)}</strong></div>
+          </article>
+        </section>
+
+        <section class="dashboard-insight-grid">
+          <article class="card dashboard-stock-card">
+            <div class="dashboard-card-heading"><div class="dashboard-heading-icon stock-icon">◈</div><div><h3>Stock health</h3><p>Inventory signals worth monitoring.</p></div><button class="btn small dashboard-link-btn" type="button" data-go="inventory">Open inventory →</button></div>
+            <div class="dashboard-stock-summary"><div class="dashboard-stock-total"><strong>${num(d.inventory_items||0)}</strong><span>Inventory items tracked</span></div><div class="dashboard-stock-bars">${stockRows.map(row=>`<div class="dashboard-stock-row"><div><span class="stock-dot ${row.tone}"></span><strong>${row.label}</strong><b>${num(row.value)}</b></div><div class="dashboard-progress-track"><span class="${row.tone}" style="--progress:${Math.round(row.value/maxStock*100)}%"></span></div><small>${row.hint}</small></div>`).join("")}</div></div>
+          </article>
+          <article class="card dashboard-capacity-card">
+            <div class="dashboard-card-heading"><div class="dashboard-heading-icon capacity-icon">▦</div><div><h3>Inventory & warehouse</h3><p>Available operational capacity indicators.</p></div></div>
+            <div class="dashboard-capacity-stats"><div><span>Stock units</span><strong>${num(d.stock_units||0)}</strong><small>Total quantity across inventory</small></div><div><span>FIFO batches</span><strong>${num(d.fifo_batches||0)}</strong><small>Batches with remaining stock</small></div><div><span>Warehouse queue</span><strong>${num(d.warehouse_queue||0)}</strong><small>Pick, pack and dispatch records</small></div></div>
+            <div class="dashboard-capacity-footer"><span class="capacity-pulse"></span> Inventory and warehouse indicators</div>
+          </article>
+        </section>
+
+        <section class="card dashboard-recent-card">
+          <div class="dashboard-card-heading"><div class="dashboard-heading-icon recent-icon">↻</div><div><h3>Recent orders</h3><p>The latest orders recorded in the system.</p></div><button class="btn small dashboard-link-btn" type="button" data-go="order-list">View all orders →</button></div>
+          ${recent.length?`<div class="dashboard-recent-table-wrap"><table class="data-table dashboard-recent-table"><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Quantity</th><th>Status</th></tr></thead><tbody>${recent.map(order=>`<tr><td><strong>${esc(order.order_group_code||order.order_number||"—")}</strong><small>${date(order.created_at)}</small></td><td>${esc(order.customer_name||"—")}</td><td>${esc(order.product__name||"—")}</td><td>${num(order.quantity)}</td><td>${badge(order.status)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="dashboard-empty"><span>▤</span><strong>No recent orders yet</strong><small>New orders will appear here as they are created.</small></div>`}
+        </section>
+        <div class="dashboard-footer-note"><span>SEAON ERP</span><i></i><span>Manufacturing &amp; Stock Management</span><i></i><span>Dashboard overview</span></div>
+      </div>`;
+
+    pageEl.querySelectorAll("[data-go]").forEach(button=>button.addEventListener("click",()=>{
+      const target=button.dataset.go;
+      const nav=document.querySelector(`[data-page="${target}"]`);
+      if(nav) nav.click();
+    }));
+  }
+
+  function dashboardMetric(label,value,hint,icon,tone,target){
+    return `<button class="dashboard-metric-card ${tone}" type="button" data-go="${target}" aria-label="Open ${esc(label)}"><span class="dashboard-metric-top"><span class="dashboard-metric-icon">${icon}</span><span class="dashboard-metric-arrow">↗</span></span><span class="dashboard-metric-label">${esc(label)}</span><strong class="dashboard-metric-value" data-count-to="${Number(value)||0}">${num(value)}</strong><small>${esc(hint)}</small></button>`;
   }
   function kpi(label,value,hint,type="neutral"){return `<div class="kpi"><div class="label">${label}</div><strong class="${type==="danger"?"danger-text":""}">${num(value)}</strong><div class="hint">${hint}</div></div>`}
   function bar(label,value,max){const pct=Math.min(100,Math.round((Number(value)/max)*100));return `<div class="bar-row"><span>${label}</span><div class="bar"><span style="width:${pct}%"></span></div><strong>${num(value)}</strong></div>`}
