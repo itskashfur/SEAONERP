@@ -21,7 +21,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   API.branding.get().then(applyAdminBranding).catch(()=>{});
   function applyAdminBranding(b){
     const mark=document.querySelector(".brand-mark");
-    if(mark){mark.textContent=b.logo_text||"S";mark.style.background=b.logo_color||"#2563eb";mark.style.borderRadius=b.logo_style==="circle"?"50%":b.logo_style==="square"?"4px":"12px";}
+    if(mark){mark.style.background=b.logo_color||"#2563eb";mark.style.borderRadius=b.logo_style==="circle"?"50%":b.logo_style==="square"?"4px":"12px";if(b.logo_image){mark.innerHTML=`<img src="${esc(b.logo_image)}" alt="Company logo" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">`;mark.style.padding="2px";}else{mark.textContent=b.logo_text||"S";mark.style.padding="";}}
     const title=document.querySelector(".brand strong");if(title)title.textContent=b.company_name||"SEAON ERP";
     const tagline=document.querySelector(".brand small");if(tagline)tagline.textContent=b.tagline||"Manufacturing & Stock";
   }
@@ -34,140 +34,77 @@ document.addEventListener("DOMContentLoaded", async()=>{
       if(section==="users"){state.users=await adminAPI.users();state.roles=await adminAPI.roles();return users();}
       if(section==="roles"){[state.roles,state.permissions]=await Promise.all([adminAPI.roles(),adminAPI.permissions()]);return roles();}
       if(section==="branding")return branding(await adminAPI.branding());
-      if(section==="notifications"){[state.roles, state.permissions] = await Promise.all([adminAPI.roles(), adminAPI.permissions()]);return notificationSettings(await adminAPI.notificationRules());}
       if(section==="stock")return stock(await adminAPI.stock());
       if(section==="audit")return audit(await adminAPI.audit());
+      if(section==="notifications")return notificationSettings();
     }catch(e){page.innerHTML=`<div class="card"><div class="error-box">${esc(e.message)}</div></div>`}
   }
 
   async function overview(){
-    const [d, auditRows, stockRows] = await Promise.all([
-      adminAPI.summary(),
-      adminAPI.audit().catch(() => []),
-      adminAPI.stock().catch(() => [])
-    ]);
-    const audit = Array.isArray(auditRows) ? auditRows : (auditRows.results || []);
-    const stock = Array.isArray(stockRows) ? stockRows : (stockRows.results || []);
-    const active = Number(d.active_users || 0);
-    const totalUsers = Number(d.users || 0);
-    const activeRate = totalUsers ? Math.round(active / totalUsers * 100) : 0;
-    const recent = audit.slice(0, 5);
-    const recentMarkup = recent.length ? recent.map((item, index) => `
-      <div class="admin-activity-item">
-        <span class="admin-activity-dot ${index===0?'is-new':''}"></span>
-        <div class="admin-activity-copy"><strong>${esc(item.action || item.module || 'System activity')}</strong><span>${esc(item.description || `${item.module || 'Administration'} activity`)}</span><small>${item.created_at ? new Date(item.created_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}) : 'Date unavailable'} · ${esc(item.user || 'System')}</small></div>
-      </div>`).join('') : '<div class="admin-empty-state"><span>✓</span><strong>All quiet for now</strong><small>New administrative activity will appear here.</small></div>';
-    const stockCount = Number(d.stock_rows ?? stock.length ?? 0);
-    page.innerHTML = `
-      <section class="admin-overview-hero">
-        <div class="admin-hero-copy"><div class="admin-eyebrow"><span class="admin-live-dot"></span> CONTROL CENTRE <span class="admin-eyebrow-line"></span> ${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
-          <h2>Good to see you, ${esc((me.full_name || me.username || 'Administrator').split(' ')[0])}<span class="admin-wave">✦</span></h2>
-          <p>Your SEAON workspace at a glance. Manage people, protect access and keep the system running smoothly.</p>
-          <div class="admin-hero-actions"><button class="btn primary" data-go="users">＋ Manage users</button><button class="btn admin-ghost-btn" data-go="roles">Review permissions&nbsp; ↗</button></div>
-        </div>
-        <div class="admin-hero-art" aria-hidden="true"><div class="admin-orbit orbit-one"></div><div class="admin-orbit orbit-two"></div><div class="admin-orbit orbit-three"></div><div class="admin-shield">S<span>✓</span></div><i class="admin-art-spark spark-one">✦</i><i class="admin-art-spark spark-two">✧</i><i class="admin-art-spark spark-three">·</i></div>
-        <div class="admin-hero-foot"><span>● SYSTEM OVERVIEW</span><span>Administration · Secure workspace</span></div>
-      </section>
-
-      <div class="admin-overview-section-head"><div><span class="admin-section-kicker">YOUR WORKSPACE</span><h2>Administration at a glance</h2><p>Key numbers to help you understand and manage your team.</p></div><span class="admin-updated-pill"><i></i> Live summary</span></div>
-      <section class="admin-overview-kpis">
-        ${adminMetric('users','♙','Team members',d.users,'Accounts registered in SEAON','users','blue')}
-        ${adminMetric('active','●','Active users',d.active_users,`${activeRate}% of registered accounts active`,'users','green')}
-        ${adminMetric('roles','⚿','Access roles',d.roles,'Role-based access groups','roles','violet')}
-        ${adminMetric('audit','◷','Audit events',d.audit_events,'Recorded system activities','audit','amber')}
-      </section>
-
-      <section class="admin-overview-lower">
-        <article class="admin-overview-panel admin-workflow-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">GETTING STARTED</span><h3>A simple admin workflow</h3><p>Four steps to keep your workspace organised and secure.</p></div><span class="admin-panel-icon">✧</span></div>
-          <div class="admin-workflow-steps">
-            <button class="admin-workflow-step" data-go="users"><span class="admin-step-number">01</span><span class="admin-step-icon">♙</span><span class="admin-step-text"><strong>Create users</strong><small>Add your team to SEAON</small></span><b>↗</b></button>
-            <div class="admin-step-connector"></div>
-            <button class="admin-workflow-step" data-go="roles"><span class="admin-step-number">02</span><span class="admin-step-icon">⚿</span><span class="admin-step-text"><strong>Assign roles</strong><small>Give each person a role</small></span><b>↗</b></button>
-            <div class="admin-step-connector"></div>
-            <button class="admin-workflow-step" data-go="roles"><span class="admin-step-number">03</span><span class="admin-step-icon">◇</span><span class="admin-step-text"><strong>Set permissions</strong><small>Control what users can access</small></span><b>↗</b></button>
-            <div class="admin-step-connector"></div>
-            <button class="admin-workflow-step" data-go="audit"><span class="admin-step-number">04</span><span class="admin-step-icon">☷</span><span class="admin-step-text"><strong>Review activity</strong><small>Track important system changes</small></span><b>↗</b></button>
-          </div>
-        </article>
-        <article class="admin-overview-panel admin-security-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">ACCESS HEALTH</span><h3>Your team, protected</h3><p>A quick view of account activity and access structure.</p></div><span class="admin-panel-icon security-icon">♧</span></div>
-          <div class="admin-security-score"><div class="admin-score-ring" style="--score:${activeRate}%"><div><strong>${activeRate}%</strong><small>ACTIVE</small></div></div><div><strong>${active} of ${totalUsers} accounts active</strong><p>Active account ratio across your workspace.</p><button class="admin-inline-link" data-go="users">View team members <span>→</span></button></div></div>
-          <div class="admin-security-stats"><div><span>Defined roles</span><strong>${Number(d.roles||0).toLocaleString('en-IN')}</strong></div><div><span>Audit records</span><strong>${Number(d.audit_events||0).toLocaleString('en-IN')}</strong></div></div>
-        </article>
-      </section>
-
-      <section class="admin-overview-bottom">
-        <article class="admin-overview-panel admin-activity-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">RECENT CHANGES</span><h3>Latest admin activity</h3><p>A quick audit trail of recent actions in your workspace.</p></div><button class="admin-text-button" data-go="audit">View audit log&nbsp; →</button></div><div class="admin-activity-list">${recentMarkup}</div></article>
-        <article class="admin-overview-panel admin-stock-panel"><div class="admin-panel-heading"><div><span class="admin-section-kicker">DATA MANAGEMENT</span><h3>Imported stock records</h3><p>Spreadsheet records available for traceability.</p></div><span class="admin-stock-icon">▦</span></div><div class="admin-stock-total"><strong>${stockCount.toLocaleString('en-IN')}</strong><span>rows imported</span></div><div class="admin-stock-progress"><span></span></div><div class="admin-stock-note"><span>✓</span> Import history is available in your admin workspace.</div><button class="admin-stock-button" data-go="stock">Explore imported stock <b>↗</b></button></article>
-      </section>
-      <div class="admin-overview-footer"><span>SEAON ADMINISTRATION</span><span>People · Permissions · Accountability</span></div>`;
-
-    page.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => {
-      const target = button.dataset.go;
-      document.querySelectorAll('#adminNav .nav-item').forEach(item => item.classList.toggle('active', item.dataset.section === target));
-      load(target);
-    }));
-    page.querySelectorAll('[data-count]').forEach(node => {
-      const target = Number(node.dataset.count || 0);
-      const start = performance.now();
-      const duration = 850;
-      const tick = now => {
-        const progress = Math.min(1, (now - start) / duration);
-        const eased = 1 - Math.pow(1 - progress, 3);
-        node.textContent = Math.round(target * eased).toLocaleString('en-IN');
-        if (progress < 1) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
-  }
-  function adminMetric(icon, symbol, label, value, note, section, tone){
-    return `<button class="admin-metric-card metric-${tone}" data-go="${section}"><span class="admin-metric-top"><span class="admin-metric-icon">${symbol}</span><span class="admin-metric-arrow">↗</span></span><span class="admin-metric-label">${label}</span><strong data-count="${Number(value||0)}">0</strong><small>${note}</small><span class="admin-metric-bottom"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button>`;
+    const d=await adminAPI.summary();
+    page.innerHTML=`<div class="admin-overview-experience">
+      <section class="admin-welcome-hero"><div class="admin-welcome-copy"><span class="eyebrow">SEAON ERP · CONTROL CENTRE</span><h2>Good to see you. <em>Everything is in order.</em></h2><p>Your administration workspace gives you a clear view of access, people and system activity.</p><div class="admin-welcome-pills"><span>● System overview</span><span>Secure administration</span></div></div><div class="admin-welcome-art" aria-hidden="true"><span class="welcome-orbit orbit-one"></span><span class="welcome-orbit orbit-two"></span><span class="welcome-art-core">S</span><span class="welcome-art-chip chip-users">♙ Users</span><span class="welcome-art-chip chip-access">⌑ Access</span></div></section>
+      <div class="admin-overview-kpis">${k("Users",d.users)}${k("Active Users",d.active_users)}${k("Roles",d.roles)}${k("Audit Events",d.audit_events)}</div>
+      <div class="admin-overview-panels"><section class="card admin-workflow-card"><div class="admin-panel-heading"><div><span class="eyebrow">GETTING STARTED</span><h3>Simple admin workflow</h3><p class="muted">A clear path to keeping your ERP organised.</p></div><span class="admin-panel-icon">✦</span></div><div class="admin-workflow-steps"><div><b>01</b><span class="workflow-step-icon">♙</span><strong>Create users</strong><small>Set up team accounts</small></div><i>→</i><div><b>02</b><span class="workflow-step-icon">⌑</span><strong>Assign roles</strong><small>Choose responsibilities</small></div><i>→</i><div><b>03</b><span class="workflow-step-icon">✓</span><strong>Set permissions</strong><small>Control access safely</small></div><i>→</i><div><b>04</b><span class="workflow-step-icon">◷</span><strong>Review activity</strong><small>Track system changes</small></div></div></section>
+      <section class="card admin-stock-overview-card"><span class="eyebrow">DATA FOUNDATION</span><h3>Imported stock</h3><strong class="admin-stock-overview-number">${Number(d.stock_rows||0).toLocaleString("en-IN")}</strong><p class="muted">Rows imported from the supplied Excel sheets.</p><div class="admin-stock-overview-foot"><span>Spreadsheet records</span><span class="stock-overview-check">✓ Traceable source data</span></div></section></div></div>`;
   }
   function k(label,v){return `<div class="kpi"><div class="label">${label}</div><strong>${Number(v||0).toLocaleString("en-IN")}</strong></div>`}
 
 
   async function branding(b){
-    page.innerHTML=`<div class="section-head"><div><h2>Logo & Company Branding</h2><p class="muted">Use the fixed SEAON logo component and customize its initials, color and shape.</p></div></div>
-      <div class="card"><form id="brandingForm" class="form-grid">
-        ${f("Company name","company_name","text","SEAON",true)}${f("Tagline","tagline","text","Manufacturing & Stock")}
-        ${f("Logo text (up to 5 characters)","logo_text","text","S",true)}
-        <div class="field"><label>Logo background color</label><input name="logo_color" type="color" value="${esc(b.logo_color||"#2563eb")}" required></div>
-        <div class="field"><label>Logo shape</label><select name="logo_style"><option value="rounded">Rounded square</option><option value="circle">Circle</option><option value="square">Square</option></select></div>
-        <div class="field full"><div style="display:flex;align-items:center;gap:12px"><div id="logoPreview" class="brand-mark" style="background:${esc(b.logo_color||"#2563eb")};border-radius:${b.logo_style==="circle"?"50%":b.logo_style==="square"?"4px":"12px"}">${esc(b.logo_text||"S")}</div><div><strong id="brandPreviewName">${esc(b.company_name||"SEAON")}</strong><div id="brandPreviewTagline" class="muted">${esc(b.tagline||"")}</div></div></div></div>
-        <div class="field full"><button class="btn primary" type="submit">Save Branding</button></div>
-      </form></div>`;
-    const form=page.querySelector("#brandingForm");form.elements.company_name.value=b.company_name||"SEAON";form.elements.tagline.value=b.tagline||"Manufacturing & Stock";form.elements.logo_text.value=b.logo_text||"S";form.elements.logo_style.value=b.logo_style||"rounded";
-    const updatePreview=()=>{const text=form.elements.logo_text.value.trim().slice(0,5)||"S",color=form.elements.logo_color.value,shape=form.elements.logo_style.value;const mark=page.querySelector("#logoPreview");mark.textContent=text;mark.style.background=color;mark.style.borderRadius=shape==="circle"?"50%":shape==="square"?"4px":"12px";page.querySelector("#brandPreviewName").textContent=form.elements.company_name.value||"SEAON";page.querySelector("#brandPreviewTagline").textContent=form.elements.tagline.value||""};
+    const nextNumber = Math.max(Number(b.dc_start_number || 1), Number(b.dc_last_used_number || 0) + 1);
+    const logoMarkup = b.logo_image
+      ? `<img src="${esc(b.logo_image)}" alt="Company logo" class="company-logo-preview-image">`
+      : `<span id="logoPreviewMark" class="company-logo-fallback">${esc(b.logo_text||"S")}</span>`;
+    page.innerHTML = `
+      <div class="branding-hero">
+        <div><span class="branding-eyebrow">COMPANY IDENTITY & DOCUMENT CONTROL</span><h2>Make every document unmistakably SEAON.</h2><p>Manage your company details, logo and delivery challan settings from one place.</p></div>
+        <div class="branding-hero-mark">${logoMarkup}<span class="branding-live-dot"></span></div>
+      </div>
+      <form id="brandingForm" class="branding-settings-form">
+        <section class="card branding-card">
+          <div class="branding-card-head"><span class="branding-icon">✦</span><div><h3>Company identity</h3><p>Your official company details and visual identity.</p></div><span class="branding-step">01 / IDENTITY</span></div>
+          <div class="branding-grid">
+            <div class="field"><label>Company name</label><input name="company_name" maxlength="100" required></div>
+            <div class="field"><label>GST No.</label><input name="gst_number" maxlength="32" placeholder="Enter GST registration number"></div>
+            <div class="field full"><label>Company logo</label><label class="branding-upload" for="companyLogoInput"><input id="companyLogoInput" name="logo_image" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"><span class="branding-upload-icon">↥</span><strong>Choose a logo or drop it here</strong><small>PNG, JPG, WEBP or SVG · Maximum 5 MB</small><span id="brandingFileName" class="branding-file-name">${b.logo_image?"Current logo is uploaded":"No new file selected"}</span></label></div>
+            <div class="field"><label>Logo initials / fallback text</label><input name="logo_text" maxlength="5" placeholder="S"></div>
+            <div class="field"><label>Logo background colour</label><input name="logo_color" type="color"></div>
+            <div class="field"><label>Logo shape</label><select name="logo_style"><option value="rounded">Rounded square</option><option value="circle">Circle</option><option value="square">Square</option></select></div>
+            <div class="field"><label>Tagline</label><input name="tagline" maxlength="160" placeholder="The Intelligent Choice"></div>
+          </div>
+          <div class="branding-preview"><div id="brandingLiveLogo" class="branding-preview-logo">${logoMarkup}</div><div><small>LIVE BRAND PREVIEW</small><strong id="brandingLiveName">${esc(b.company_name||"SEAON")}</strong><span id="brandingLiveTagline">${esc(b.tagline||"The Intelligent Choice")}</span></div><span class="branding-preview-badge">Preview</span></div>
+        </section>
+
+        <section class="card branding-card">
+          <div class="branding-card-head"><span class="branding-icon">⌖</span><div><h3>Company locations</h3><p>These addresses are printed on your delivery challans.</p></div><span class="branding-step">02 / LOCATIONS</span></div>
+          <div class="branding-grid"><div class="field"><label>Factory address</label><textarea name="factory_address" rows="4" required></textarea></div><div class="field"><label>Office and warehouse address</label><textarea name="office_address" rows="4" required></textarea></div></div>
+        </section>
+
+        <section class="card branding-card">
+          <div class="branding-card-head"><span class="branding-icon">▤</span><div><h3>Delivery challan settings</h3><p>Control the terms, copy labels and numbering used on new challans.</p></div><span class="branding-step">03 / DOCUMENTS</span></div>
+          <div class="branding-grid"><div class="field full"><label>DC terms <span class="muted">(printed on every challan)</span></label><textarea name="dc_terms" rows="5" required></textarea></div><div class="field"><label>Copy labels</label><input name="copy_labels" maxlength="255"></div><div class="field"><label>DC prefix <span class="muted">(optional)</span></label><input name="dc_prefix" maxlength="24" placeholder="e.g. SEAON/DC/"></div><div class="field"><label>Start number</label><input name="dc_start_number" type="number" min="1" step="1" required></div><div class="field"><label>Last used number</label><input name="dc_last_used_number" type="number" min="0" step="1" required></div></div>
+          <div class="dc-number-preview"><span class="dc-number-preview-icon">#</span><div><small>NEXT DELIVERY CHALLAN NUMBER</small><strong id="nextDcNumber">${esc((b.dc_prefix||"")+String(nextNumber).padStart(3,"0"))}</strong><span>Calculated from your start number and last used number.</span></div></div>
+        </section>
+        <div class="branding-savebar"><div><strong>Ready to update company settings?</strong><span>Changes apply to newly generated delivery challans.</span></div><button class="btn primary" type="submit">Save company settings</button></div>
+      </form>`;
+
+    const form=page.querySelector("#brandingForm");
+    for(const key of ["company_name","gst_number","logo_text","logo_color","logo_style","tagline","factory_address","office_address","dc_terms","copy_labels","dc_prefix","dc_start_number","dc_last_used_number"]) if(form.elements[key]) form.elements[key].value=b[key] ?? ({logo_text:"S",logo_color:"#2563eb",logo_style:"rounded",tagline:"The Intelligent Choice",dc_start_number:189,dc_last_used_number:204}[key] ?? "");
+    const updatePreview=()=>{
+      page.querySelector("#brandingLiveName").textContent=form.elements.company_name.value||"SEAON";
+      page.querySelector("#brandingLiveTagline").textContent=form.elements.tagline.value||"";
+      const n=Math.max(Number(form.elements.dc_start_number.value||1),Number(form.elements.dc_last_used_number.value||0)+1);
+      page.querySelector("#nextDcNumber").textContent=(form.elements.dc_prefix.value||"")+String(n).padStart(3,"0");
+      const fallback=page.querySelector("#logoPreviewMark");if(fallback){fallback.textContent=form.elements.logo_text.value.trim().slice(0,5)||"S";fallback.style.background=form.elements.logo_color.value;}
+    };
     form.addEventListener("input",updatePreview);form.addEventListener("change",updatePreview);
-    form.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));d.logo_text=d.logo_text.trim().slice(0,5)||"S";try{await adminAPI.saveBranding(d);toast("Branding saved. The logo and company identity are now updated.");applyAdminBranding(await adminAPI.branding());load("branding")}catch(ex){toast(ex.message,"error")}};
-  }
-
-
-  async function notificationSettings(rules){
-    const roleChoices=[...new Set(["office","factory", ...state.roles.map(role=>role.name)])];
-    const sounds=[
-      ["", "Use tone only"],
-      ["/app/assets/notification-sounds/mixkit-guitar-notification-alert-2320.mp3", "Guitar alert"],
-      ["/app/assets/notification-sounds/mixkit-doorbell-single-press-333.mp3", "Doorbell"],
-      ["/app/assets/notification-sounds/mixkit-bell-notification-933.mp3", "Bell notification"],
-      ["/app/assets/notification-sounds/universfield-system-notification-02-352442.mp3", "System notification"],
-      ["/app/assets/notification-sounds/mixkit-correct-answer-tone-2870.mp3", "Correct answer"],
-      ["/app/assets/notification-sounds/mixkit-positive-notification-951.mp3", "Positive notification"],
-      ["/app/assets/notification-sounds/mixkit-atm-cash-machine-key-press-2841.mp3", "Key press"]
-    ];
-    const toneOptions=[ ["silent","Silent"],["soft","Soft"],["default","Normal"],["alert","Loud alert"],["urgent","Emergency / very loud"],["custom","Custom / preset audio"] ];
-    page.innerHTML=`<div class="section-head"><div><h2>Notification settings</h2><p class="muted">Choose recipients, expiry time in seconds, sounds and priority behaviour for every event.</p></div></div>
-      <div class="notification-settings-grid">${rules.map(r=>`<section class="card notification-rule-card" data-rule="${esc(r.event)}">
-        <div class="notification-rule-heading"><div><span class="notification-event-icon">●</span><div><h3>${esc(r.label)}</h3><small>${esc(r.section)}</small></div></div><label class="notification-toggle"><input type="checkbox" data-enabled ${r.enabled?"checked":""}><span>Enabled</span></label></div>
-        <div class="notification-rule-fields"><div class="notification-field"><label>Who receives it?</label><div class="notification-recipient-list">${roleChoices.map(role=>`<label><input type="checkbox" data-role="${esc(role)}" ${r.recipient_roles.includes(role)?"checked":""}> ${esc(role)}</label>`).join("")}</div></div>
-        <div class="notification-field"><label>Notification lifetime</label><div class="notification-inline"><input type="number" min="0" max="31536000" data-duration value="${Number(r.duration_seconds ?? (r.duration_minutes||0)*60)}"><span>seconds · 0 = no expiry</span></div></div>
-        <div class="notification-field"><label>Default tone</label><select data-tone>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.tone||"default")===v?"selected":""}>${l}</option>`).join("")}</select></div>
-        <div class="notification-field"><label>Pre-stored sound</label><select data-preset>${sounds.map(([v,l])=>`<option value="${v}" ${(r.preset_sound||"")===v?"selected":""}>${l}</option>`).join("")}</select><button type="button" class="btn small" data-preview>Preview sound</button></div>
-        <div class="notification-field"><label>Upload custom audio (max 5 MB)</label><input type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" data-audio><small class="muted" data-audio-status>${r.audio_file?"Custom audio is uploaded":"MP3, WAV, OGG or M4A"}</small></div>
-        <div class="notification-priority-grid"><div><label>High priority</label><select data-high>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.high_priority_tone||"urgent")===v?"selected":""}>${l}</option>`).join("")}</select></div><div><label>Normal priority</label><select data-normal>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.normal_priority_tone||"default")===v?"selected":""}>${l}</option>`).join("")}</select></div><div><label>Low priority</label><label class="notification-low-toggle"><input type="checkbox" data-low-enabled ${r.low_priority_enabled!==false?"checked":""}> Send low-priority alerts</label><select data-low>${toneOptions.map(([v,l])=>`<option value="${v}" ${(r.low_priority_tone||"soft")===v?"selected":""}>${l}</option>`).join("")}</select></div></div>
-      </div></section>`).join("")}</div><div class="notification-save-bar"><button class="btn primary" id="saveNotificationRules">Save Notification Settings</button></div>`;
-    page.querySelectorAll("[data-preview]").forEach(button=>button.onclick=()=>{const url=button.closest("[data-rule]").querySelector("[data-preset]").value;if(!url){toast("Choose a pre-stored sound first.","error");return;}const audio=new Audio(url);audio.play().catch(()=>toast("Browser blocked audio preview. Click the button again.","error"));});
-    page.querySelectorAll("[data-audio]").forEach(input=>input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(file.size>5*1024*1024){toast("Choose an audio file smaller than 5 MB.","error");input.value="";return;}const row=input.closest("[data-rule]");try{const result=await adminAPI.uploadNotificationAudio(row.dataset.rule,file);row.querySelector("[data-audio-status]").textContent="Custom audio uploaded successfully";toast("Notification audio uploaded.");}catch(e){toast(e.message,"error");input.value="";}});
-    page.querySelector("#saveNotificationRules").onclick=async()=>{const data=[...page.querySelectorAll("[data-rule]")].map(row=>({event:row.dataset.rule,recipient_roles:[...row.querySelectorAll("[data-role]:checked")].map(x=>x.dataset.role),duration_seconds:Number(row.querySelector("[data-duration]").value||0),tone:row.querySelector("[data-tone]").value,preset_sound:row.querySelector("[data-preset]").value,high_priority_tone:row.querySelector("[data-high]").value,normal_priority_tone:row.querySelector("[data-normal]").value,low_priority_tone:row.querySelector("[data-low]").value,low_priority_enabled:row.querySelector("[data-low-enabled]").checked,enabled:row.querySelector("[data-enabled]").checked}));try{await adminAPI.saveNotificationRules(data);toast("Notification settings saved.");load("notifications");}catch(e){toast(e.message,"error")}};
+    form.elements.logo_image.addEventListener("change",()=>{const file=form.elements.logo_image.files[0];page.querySelector("#brandingFileName").textContent=file?`${file.name} · ${(file.size/1024/1024).toFixed(2)} MB`:"No new file selected";if(file&&file.size>5*1024*1024){toast("Logo must be 5 MB or smaller.","error");form.elements.logo_image.value="";page.querySelector("#brandingFileName").textContent="No new file selected";return;}if(file&&file.type.startsWith("image/")){const url=URL.createObjectURL(file);const box=page.querySelector("#brandingLiveLogo");box.innerHTML=`<img src="${url}" alt="New company logo preview" class="company-logo-preview-image">`;}});
+    form.onsubmit=async e=>{
+      e.preventDefault();const submit=form.querySelector('[type="submit"]');submit.disabled=true;submit.textContent="Saving settings…";
+      try{const data=new FormData(form);data.set("logo_text",String(data.get("logo_text")||"S").trim().slice(0,5)||"S");await adminAPI.saveBranding(data);const fresh=await adminAPI.branding();applyAdminBranding(fresh);toast("Company identity and document settings saved successfully.");await branding(fresh);}
+      catch(ex){toast(ex.message,"error");submit.disabled=false;submit.textContent="Save company settings";}
+    };
   }
 
   function users(){
@@ -177,99 +114,80 @@ document.addEventListener("DOMContentLoaded", async()=>{
       </option>
     `).join("");
 
-    const totalUsers = state.users.length;
-    const activeUsers = state.users.filter(user => user.is_active).length;
-    const inactiveUsers = totalUsers - activeUsers;
-    const roleCount = new Set(state.users.map(user => user.role).filter(Boolean)).size;
-    const initials = value => String(value || "U").trim().split(/\s+/).slice(0,2).map(part=>part[0]||"").join("").toUpperCase() || "U";
-    const roleFilterOptions = [...new Set(state.users.map(user=>user.role).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-
     page.innerHTML=`
-      <section class="admin-users-hero">
-        <div class="admin-users-hero-copy">
-          <span class="admin-users-eyebrow"><i></i> TEAM & ACCESS MANAGEMENT</span>
-          <h2>People make <span>SEAON</span> work.</h2>
-          <p>Create team accounts, assign the right role and keep access organised from one place.</p>
-          <div class="admin-users-hero-meta"><span>♙ ${totalUsers} team ${totalUsers===1?"member":"members"}</span><span>⌁ Role-based access</span><span>◉ Secure workspace</span></div>
-        </div>
-        <div class="admin-users-hero-art" aria-hidden="true"><div class="admin-users-orbit orbit-a"></div><div class="admin-users-orbit orbit-b"></div><div class="admin-users-art-core">S</div><span class="admin-users-art-chip chip-one">ACCESS</span><span class="admin-users-art-chip chip-two">TEAM</span><span class="admin-users-art-chip chip-three">✓</span></div>
-      </section>
-
-      <section class="admin-users-stats" aria-label="User summary">
-        <article class="admin-user-stat stat-total"><span class="admin-user-stat-icon">♙</span><div><small>Total members</small><strong>${totalUsers}</strong><em>Accounts in your workspace</em></div></article>
-        <article class="admin-user-stat stat-active"><span class="admin-user-stat-icon">✓</span><div><small>Active accounts</small><strong>${activeUsers}</strong><em>${totalUsers?Math.round(activeUsers/totalUsers*100):0}% of all members</em></div><span class="admin-stat-glow"></span></article>
-        <article class="admin-user-stat stat-inactive"><span class="admin-user-stat-icon">Ⅱ</span><div><small>Inactive accounts</small><strong>${inactiveUsers}</strong><em>Currently deactivated</em></div></article>
-        <article class="admin-user-stat stat-roles"><span class="admin-user-stat-icon">◇</span><div><small>Roles in use</small><strong>${roleCount}</strong><em>Distinct assigned roles</em></div></article>
-      </section>
-
-      <section class="admin-user-create-card">
-        <div class="admin-user-card-heading"><div class="admin-user-heading-icon">＋</div><div><span class="admin-section-kicker">GROW YOUR TEAM</span><h3>Create a team member</h3><p>Add an account and choose the access level it needs.</p></div><span class="admin-secure-label">⌑ Secure account setup</span></div>
-        <form id="userForm" class="admin-user-create-form">
-          <div class="field"><label for="adminUserFullName">Full name</label><input id="adminUserFullName" name="full_name" type="text" placeholder="e.g. Rahul Sharma" autocomplete="name" required></div>
-          <div class="field"><label for="adminUserUsername">Username</label><input id="adminUserUsername" name="username" type="text" placeholder="Choose a username" autocomplete="username" required></div>
-          <div class="field admin-password-field"><label for="adminUserPassword">Temporary password</label><div class="admin-password-wrap"><input id="adminUserPassword" name="password" type="password" placeholder="At least 6 characters" minlength="6" autocomplete="new-password" required><button type="button" class="admin-password-toggle" aria-label="Show password" aria-pressed="false">Show</button></div><small>Share the temporary password securely with the new team member.</small></div>
-          <div class="field"><label for="newUserRole">Assign role</label><select id="newUserRole" name="role" required>${state.roles.filter(r=>me.role==="super-admin" || r.name!=="super-admin").map(r=>`<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("")}</select><small>Role determines which areas they can access.</small></div>
-          <div class="admin-user-form-footer"><span><i></i> Account changes are saved to SEAON securely.</span><button class="btn primary admin-create-user-btn" type="submit"><span>＋</span> Create user <b>→</b></button></div>
+      <div class="admin-users-experience">
+      <section class="admin-section-intro"><div><span class="eyebrow">PEOPLE & ACCESS</span><h2>Users</h2><p class="muted">Create team accounts, assign responsibilities and manage access from one place.</p></div><span class="admin-section-symbol">♙</span></section>
+      <div class="card admin-user-create-card">
+        <div class="admin-card-heading"><div><span class="eyebrow">NEW TEAM MEMBER</span><h3>Create user account</h3><p class="muted">Add a person to SEAON ERP and assign the right role.</p></div><span class="admin-card-step">01 · ACCOUNT</span></div>
+        <form id="userForm" class="form-grid">
+          ${f("Full name","full_name","text","e.g. Rahul Sharma",true)}
+          ${f("Username","username","text","e.g. kashfur123",true)}
+          ${f("Temporary password","password","password","Minimum 6 characters",true)}
+          <div class="field"><label for="newUserRole">Role</label>
+            <select id="newUserRole" name="role" required>
+              ${state.roles.filter(r=>me.role==="super-admin" || r.name!=="super-admin").map(r=>`<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field full"><button class="btn primary" type="submit">Create User</button></div>
         </form>
-      </section>
+      </div>
+      <div class="card admin-table-card admin-user-directory-card" style="margin-top:16px">
+        <div class="admin-card-heading"><div><span class="eyebrow">TEAM DIRECTORY</span><h3>People & account access</h3><p class="muted">Review assigned roles and account status.</p></div><span class="admin-directory-count">${state.users.length} accounts</span></div>
+        <div class="table-wrap">
+          <table class="data-table admin-users-table">
+            <thead><tr><th>Name</th><th>Username</th><th>Assigned Role</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${state.users.map(user=>`
+                <tr>
+                  <td>${esc(user.full_name||"-")}</td>
+                  <td>${esc(user.username||user.email||"-")}</td>
+                  <td>
+                    <select class="admin-role-select" data-role-user="${user.id}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>
+                      ${roleOptions(user)}
+                    </select>
+                  </td>
+                  <td>${user.is_active?'<span class="badge success">Active</span>':'<span class="badge danger">Inactive</span>'}</td>
+                  <td class="admin-user-actions">
+                    <button class="btn small primary" data-save-role="${user.id}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>Save Role</button>
+                    ${user.id===me.id?"":`<button class="btn small" data-user="${user.id}" data-active="${user.is_active}">${user.is_active?"Deactivate":"Activate"}</button><button class="btn small danger" data-delete-user="${user.id}">Delete</button>`}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div></div>`;
 
-      <section class="admin-user-directory-card">
-        <div class="admin-user-directory-head"><div><span class="admin-section-kicker">WORKSPACE DIRECTORY</span><h3>Your team</h3><p>Manage roles and account status. Changes take effect according to the user's next request or login.</p></div><span class="admin-user-directory-count">${totalUsers} ${totalUsers===1?"member":"members"}</span></div>
-        <div class="admin-user-toolbar"><label class="admin-user-search"><span>⌕</span><input id="adminUserSearch" type="search" placeholder="Search by name or username..." aria-label="Search users"><kbd>⌘ K</kbd></label><label class="admin-user-filter"><span>Role</span><select id="adminUserRoleFilter"><option value="">All roles</option>${roleFilterOptions.map(role=>`<option value="${esc(role)}">${esc(role)}</option>`).join("")}</select></label><label class="admin-user-filter"><span>Status</span><select id="adminUserStatusFilter"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label><button type="button" class="admin-user-reset" id="adminUserReset">Reset</button></div>
-        <div class="admin-user-table-wrap"><table class="data-table admin-users-table admin-users-modern-table"><thead><tr><th>TEAM MEMBER</th><th>USERNAME</th><th>ASSIGNED ROLE</th><th>ACCOUNT STATUS</th><th>MANAGE</th></tr></thead><tbody id="adminUsersBody">
-          ${state.users.map(user=>`
-            <tr data-user-row data-name="${esc((user.full_name||"").toLowerCase())}" data-username="${esc((user.username||user.email||"").toLowerCase())}" data-role="${esc(user.role||"")}" data-status="${user.is_active?"active":"inactive"}">
-              <td><div class="admin-user-identity"><span class="admin-user-avatar">${esc(initials(user.full_name||user.username))}</span><span><strong>${esc(user.full_name||"Unnamed user")}</strong><small>${String(user.id)===String(me.id)?"You · Signed in account":"SEAON team member"}</small></span></div></td>
-              <td><span class="admin-user-username">${esc(user.username||user.email||"—")}</span></td>
-              <td><select class="admin-role-select admin-user-role-select" data-role-user="${esc(user.id)}" aria-label="Role for ${esc(user.full_name||user.username)}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>${roleOptions(user)}</select></td>
-              <td>${user.is_active?'<span class="admin-user-status is-active"><i></i> Active</span>':'<span class="admin-user-status is-inactive"><i></i> Inactive</span>'}</td>
-              <td><div class="admin-user-row-actions"><button class="btn small primary" data-save-role="${esc(user.id)}" ${user.role==="super-admin" && me.role!=="super-admin"?"disabled":""}>Save role</button>${String(user.id)===String(me.id)?'<span class="admin-you-label">Your account</span>':`<button class="btn small admin-user-state-btn" data-user="${esc(user.id)}" data-active="${user.is_active}">${user.is_active?"Deactivate":"Activate"}</button><button class="btn small danger" data-delete-user="${esc(user.id)}">Delete</button>`}</div></td>
-            </tr>`).join("")}
-        </tbody></table><div class="admin-user-no-results" id="adminUserNoResults" hidden><span>⌕</span><strong>No matching team members</strong><small>Try another name, role or account status.</small></div></div>
-        <div class="admin-user-table-foot"><span id="adminUserResultCount">Showing ${totalUsers} of ${totalUsers} members</span><span>🔒 Role changes are protected by your admin permissions.</span></div>
-      </section>`;
-
-    const form=page.querySelector("#userForm");
-    form.onsubmit=async event=>{
+    page.querySelector("#userForm").onsubmit=async event=>{
       event.preventDefault();
-      const submit=form.querySelector("[type=submit]");
-      const data=Object.fromEntries(new FormData(form));
-      submit.disabled=true;submit.classList.add("is-loading");
+      const data=Object.fromEntries(new FormData(event.target));
       try { await adminAPI.createUser(data); toast("User created and role assigned."); await load("users"); }
-      catch(error){ toast(error.message,"error");submit.disabled=false;submit.classList.remove("is-loading"); }
+      catch(error){ toast(error.message,"error"); }
     };
-
-    const passwordInput=page.querySelector("#adminUserPassword");
-    page.querySelector(".admin-password-toggle").onclick=event=>{const button=event.currentTarget;const visible=passwordInput.type==="password";passwordInput.type=visible?"text":"password";button.textContent=visible?"Hide":"Show";button.setAttribute("aria-label",visible?"Hide password":"Show password");button.setAttribute("aria-pressed",String(visible));};
-
-    const search=page.querySelector("#adminUserSearch"),roleFilter=page.querySelector("#adminUserRoleFilter"),statusFilter=page.querySelector("#adminUserStatusFilter");
-    const applyUserFilters=()=>{
-      const term=search.value.trim().toLowerCase();let visible=0;
-      page.querySelectorAll("[data-user-row]").forEach(row=>{const matchesText=!term||row.dataset.name.includes(term)||row.dataset.username.includes(term);const matchesRole=!roleFilter.value||row.dataset.role===roleFilter.value;const matchesStatus=!statusFilter.value||row.dataset.status===statusFilter.value;const show=matchesText&&matchesRole&&matchesStatus;row.hidden=!show;if(show)visible++;});
-      page.querySelector("#adminUserResultCount").textContent=`Showing ${visible} of ${totalUsers} ${totalUsers===1?"member":"members"}`;
-      page.querySelector("#adminUserNoResults").hidden=visible!==0;
-    };
-    [search,roleFilter,statusFilter].forEach(control=>control.addEventListener("input",applyUserFilters));
-    page.querySelector("#adminUserReset").onclick=()=>{search.value="";roleFilter.value="";statusFilter.value="";applyUserFilters();search.focus();};
 
     page.querySelectorAll("[data-save-role]").forEach(button=>button.onclick=async()=>{
-      const userId=button.dataset.saveRole;const select=page.querySelector(`[data-role-user="${CSS.escape(userId)}"]`);if(!select)return;
-      button.disabled=true;button.textContent="Saving…";
-      try {await adminAPI.updateUser(userId,{role:select.value});toast("User role updated. New permissions will be loaded from the database on the user's next request/login.");await load("users");}
-      catch(error){toast(error.message,"error");button.disabled=false;button.textContent="Save role";}
-    });
-    page.querySelectorAll("[data-user]").forEach(button=>button.onclick=async()=>{
-      const deactivate=button.dataset.active==="true";
-      if(deactivate&&!confirm("Deactivate this account? The user will no longer be able to access SEAON."))return;
+      const userId=button.dataset.saveRole;
+      const select=page.querySelector(`[data-role-user="${userId}"]`);
+      if(!select) return;
       button.disabled=true;
-      try {await adminAPI.updateUser(button.dataset.user,{is_active:!deactivate});toast(deactivate?"User account deactivated.":"User account activated.");await load("users");}
-      catch(error){toast(error.message,"error");button.disabled=false;}
+      try {
+        await adminAPI.updateUser(userId,{role:select.value});
+        toast("User role updated. New permissions will be loaded from the database on the user's next request/login.");
+        await load("users");
+      } catch(error){ toast(error.message,"error"); button.disabled=false; }
+    });
+
+    page.querySelectorAll("[data-user]").forEach(button=>button.onclick=async()=>{
+      try {
+        await adminAPI.updateUser(button.dataset.user,{is_active:button.dataset.active!=="true"});
+        toast("User status updated.");
+        await load("users");
+      } catch(error){ toast(error.message,"error"); }
     });
     page.querySelectorAll("[data-delete-user]").forEach(button=>button.onclick=async()=>{
-      if(!confirm("Permanently delete this user account? This cannot be undone."))return;
-      button.disabled=true;
-      try {await adminAPI.deleteUser(button.dataset.deleteUser);toast("User permanently deleted.");await load("users");}
-      catch(error){toast(error.message,"error");button.disabled=false;}
+      if(!confirm("Permanently delete this user account? This cannot be undone.")) return;
+      try { await adminAPI.deleteUser(button.dataset.deleteUser); toast("User permanently deleted."); await load("users"); }
+      catch(error){ toast(error.message,"error"); }
     });
   }
 
@@ -372,45 +290,20 @@ document.addEventListener("DOMContentLoaded", async()=>{
   }
 
   function roles() {
-    const systemRoleCount = state.roles.filter(role => role.is_system).length;
-    const customRoleCount = state.roles.length - systemRoleCount;
-    const permissionCount = state.permissions.length;
     page.innerHTML = `
-      <section class="admin-roles-hero">
-        <div class="admin-roles-hero-copy">
-          <span class="admin-roles-eyebrow">ACCESS CONTROL CENTER</span>
-          <h2>Roles &amp; Permissions</h2>
-          <p>Build clear access boundaries for every team. Give people the tools they need — and nothing they don't.</p>
-          <div class="admin-roles-hero-actions">
-            <a href="#roleForm" class="admin-roles-hero-link">＋ Create a role</a>
-            <span><i></i> Permission changes are managed centrally</span>
-          </div>
-        </div>
-        <div class="admin-roles-hero-art" aria-hidden="true">
-          <div class="admin-roles-orbit orbit-one"></div><div class="admin-roles-orbit orbit-two"></div>
-          <div class="admin-roles-shield">◇<small>ACCESS</small></div>
-          <span class="admin-roles-float float-one">✓ Secure</span><span class="admin-roles-float float-two">Role based</span>
-        </div>
-      </section>
-
-      <section class="admin-roles-overview" aria-label="Role overview">
-        <article class="admin-roles-stat"><span class="admin-roles-stat-icon blue">◇</span><div><small>Total roles</small><strong>${state.roles.length}</strong><em>Available access profiles</em></div></article>
-        <article class="admin-roles-stat"><span class="admin-roles-stat-icon violet">▦</span><div><small>System roles</small><strong>${systemRoleCount}</strong><em>Built-in access profiles</em></div></article>
-        <article class="admin-roles-stat"><span class="admin-roles-stat-icon teal">✦</span><div><small>Custom roles</small><strong>${customRoleCount}</strong><em>Created for your workflow</em></div></article>
-        <article class="admin-roles-stat"><span class="admin-roles-stat-icon amber">☷</span><div><small>Available permissions</small><strong>${permissionCount}</strong><em>Individual access controls</em></div></article>
-      </section>
-
-      <div class="section-head admin-roles-section-head">
+      <div class="admin-roles-experience">
+      <section class="admin-section-intro"><div><span class="eyebrow">SECURITY & GOVERNANCE</span><h2>Roles & Permissions</h2><p class="muted">Build clear responsibilities and control exactly what each team can access.</p></div><span class="admin-section-symbol">⌑</span></section>
+      <div class="section-head roles-original-head">
         <div>
-          <h2>Design a role</h2>
-          <p class="muted">Start with a clear name, then select the exact permissions this role should have.</p>
+          <h2>Roles & Permissions</h2>
+          <p class="muted">Create roles and choose the exact actions each role can access.</p>
         </div>
       </div>
 
       <div class="card role-create-card">
         <div class="role-form-heading">
-          <div><span class="admin-roles-section-kicker">ROLE BUILDER</span><h3>Create a new role</h3><p class="muted">Choose a name and responsibility, then open a category to select permissions.</p></div>
-          <span class="admin-roles-step-chip">01&nbsp; / &nbsp;BUILD ACCESS</span>
+          <h3>Create New Role</h3>
+          <p class="muted">Choose a role name, describe its responsibility, then expand permission categories.</p>
         </div>
 
         <form id="roleForm">
@@ -432,10 +325,10 @@ document.addEventListener("DOMContentLoaded", async()=>{
           <div class="field role-permissions-field">
             <div class="role-permissions-heading">
               <div>
-                <label>Choose permissions</label>
-                <small class="muted">Open a module and tick only the actions this role should be allowed to perform.</small>
+                <label>Permissions</label>
+                <small class="muted">Expand a category to select individual permissions.</small>
               </div>
-              <div class="admin-roles-permission-tools"><button type="button" class="admin-roles-text-btn" data-expand-permissions="create">Expand all</button><button type="button" class="admin-roles-text-btn" data-collapse-permissions="create">Collapse all</button><span class="role-total-selected" id="newRolePermissionTotal">0 selected</span></div>
+              <span class="role-total-selected" id="newRolePermissionTotal">0 selected</span>
             </div>
             ${permissionDropdowns([])}
           </div>
@@ -452,12 +345,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
             <h3>Existing Roles</h3>
             <p class="muted">Review permissions and edit custom or system roles.</p>
           </div>
-          <span class="admin-roles-list-total">${state.roles.length} <small>roles configured</small></span>
-        </div>
-        <div class="admin-roles-list-toolbar">
-          <label class="admin-roles-search"><span>⌕</span><input id="adminRoleSearch" type="search" placeholder="Search role or description..." aria-label="Search roles"></label>
-          <label class="admin-roles-filter"><span>Role type</span><select id="adminRoleTypeFilter"><option value="">All roles</option><option value="system">System roles</option><option value="custom">Custom roles</option></select></label>
-          <button type="button" class="admin-roles-reset" id="adminRoleReset">Reset filters</button>
+          <span class="muted">${state.roles.length} roles</span>
         </div>
 
         <div class="table-wrap">
@@ -480,8 +368,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
                 });
 
                 return `
-                  <tr data-admin-role-row data-role-name="${esc(String(role.name||"").toLowerCase())}" data-role-description="${esc(String(role.description||"").toLowerCase())}" data-role-type="${role.is_system ? "system" : "custom"}">
-                    <td><div class="admin-role-name-cell"><span class="admin-role-avatar">${esc(String(role.name||"R").slice(0,1).toUpperCase())}</span><strong>${esc(role.name)}</strong></div></td>
+                  <tr>
+                    <td><strong>${esc(role.name)}</strong></td>
                     <td>${esc(role.description || "—")}</td>
                     <td>
                       <details class="role-row-permissions">
@@ -514,35 +402,13 @@ document.addEventListener("DOMContentLoaded", async()=>{
               }).join("")}
             </tbody>
           </table>
-          <div class="admin-roles-empty" id="adminRolesEmpty" hidden><span>⌕</span><strong>No roles found</strong><small>Try a different search or reset the role filter.</small></div>
         </div>
+      </div>
       </div>
     `;
 
     const roleForm = page.querySelector("#roleForm");
     bindPermissionDropdowns(roleForm);
-
-    page.querySelector('[data-expand-permissions="create"]')?.addEventListener("click", () => roleForm.querySelectorAll(".role-permission-dropdown").forEach(item => item.open = true));
-    page.querySelector('[data-collapse-permissions="create"]')?.addEventListener("click", () => roleForm.querySelectorAll(".role-permission-dropdown").forEach(item => item.open = false));
-
-    const roleSearch = page.querySelector("#adminRoleSearch");
-    const roleTypeFilter = page.querySelector("#adminRoleTypeFilter");
-    const applyRoleFilters = () => {
-      const term = String(roleSearch?.value || "").trim().toLowerCase();
-      const type = roleTypeFilter?.value || "";
-      let visible = 0;
-      page.querySelectorAll("[data-admin-role-row]").forEach(row => {
-        const matchesText = !term || row.dataset.roleName.includes(term) || row.dataset.roleDescription.includes(term);
-        const matchesType = !type || row.dataset.roleType === type;
-        row.hidden = !(matchesText && matchesType);
-        if (!row.hidden) visible++;
-      });
-      const empty = page.querySelector("#adminRolesEmpty");
-      if (empty) empty.hidden = visible !== 0;
-    };
-    roleSearch?.addEventListener("input", applyRoleFilters);
-    roleTypeFilter?.addEventListener("change", applyRoleFilters);
-    page.querySelector("#adminRoleReset")?.addEventListener("click", () => { roleSearch.value = ""; roleTypeFilter.value = ""; applyRoleFilters(); roleSearch.focus(); });
 
     const updateCreateTotal = () => {
       const total = checkedPermissionCodes(roleForm).length;
@@ -693,16 +559,81 @@ document.addEventListener("DOMContentLoaded", async()=>{
   }
 
   function stock(rows){
-    page.innerHTML=`<div class="section-head"><div><h2>Imported Stock</h2><p class="muted">This is the raw spreadsheet data kept for traceability.</p></div><button class="btn primary" id="reimport">Re-import Excel</button></div>
-    <div class="filters"><input id="stockSearch" placeholder="Search item"></div>
-    <div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Category</th><th>Item</th><th>Size</th><th>Colour</th><th>Available</th><th>Minimum</th><th>Source</th></tr></thead><tbody id="stockRows"></tbody></table></div></div>`;
-    const draw=()=>{const q=(document.querySelector("#stockSearch").value||"").toLowerCase();const r=rows.filter(x=>`${x.item_name} ${x.category} ${x.source_file}`.toLowerCase().includes(q));document.querySelector("#stockRows").innerHTML=r.map(x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.item_name)}</td><td>${esc(x.size)}</td><td>${esc(x.color)}</td><td>${x.available_stock??"-"} ${esc(x.unit)}</td><td>${x.minimum_stock??"-"}</td><td>${esc(x.source_file)} / ${esc(x.source_sheet)} / row ${x.source_row||"-"}</td></tr>`).join("")||`<tr><td colspan="7">${empty()}</td></tr>`};
-    document.querySelector("#stockSearch").oninput=draw;draw();
-    document.querySelector("#reimport").onclick=async()=>{try{await adminAPI.reimport();toast("Excel data imported.");load("stock")}catch(e){toast(e.message,"error")}};
+    const total=rows.length;
+    const categories=new Set(rows.map(x=>x.category).filter(Boolean)).size;
+    const low=rows.filter(x=>Number(x.available_stock||0)<=Number(x.minimum_stock||0)).length;
+    const sources=new Set(rows.map(x=>x.source_file).filter(Boolean)).size;
+    page.innerHTML=`
+      <section class="admin-hero stock-hero"><div><span class="eyebrow">DATA IMPORT CENTRE</span><h2>Imported Stock</h2><p>Explore the original spreadsheet records, trace every row to its source, and quickly find the material you need.</p></div><button class="btn primary" id="reimport">↻ Re-import Excel</button></section>
+      <div class="admin-metric-grid">
+        <article class="admin-metric"><span class="metric-icon">▦</span><span>Total imported rows</span><strong>${total.toLocaleString("en-IN")}</strong><small>Spreadsheet records</small></article>
+        <article class="admin-metric"><span class="metric-icon">◇</span><span>Categories</span><strong>${categories.toLocaleString("en-IN")}</strong><small>Distinct stock groups</small></article>
+        <article class="admin-metric warning"><span class="metric-icon">!</span><span>At / below minimum</span><strong>${low.toLocaleString("en-IN")}</strong><small>Review against live inventory</small></article>
+        <article class="admin-metric"><span class="metric-icon">▤</span><span>Source files</span><strong>${sources.toLocaleString("en-IN")}</strong><small>Imported workbooks</small></article>
+      </div>
+      <section class="card admin-data-card"><div class="admin-toolbar"><div><h3>Stock records</h3><p class="muted">Imported values are preserved for traceability.</p></div><div class="admin-tools"><input id="stockSearch" class="admin-search" placeholder="⌕  Search item, category or source…"><select id="stockCategory" class="admin-select"><option value="">All categories</option>${[...new Set(rows.map(x=>x.category).filter(Boolean))].sort().map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select><button class="btn" id="stockExport">Export CSV</button></div></div>
+      <div class="admin-table-wrap"><table class="data-table admin-modern-table"><thead><tr><th>Material</th><th>Category</th><th>Size / Variant</th><th>Available stock</th><th>Minimum</th><th>Source trace</th></tr></thead><tbody id="stockRows"></tbody></table></div><div class="admin-table-foot"><span id="stockCount"></span><span>Original imported data · read-only</span></div></section>`;
+    const draw=()=>{
+      const q=(document.querySelector("#stockSearch").value||"").toLowerCase();
+      const cat=document.querySelector("#stockCategory").value;
+      const filtered=rows.filter(x=>(!cat||x.category===cat)&&`${x.item_name} ${x.category} ${x.size} ${x.color} ${x.source_file} ${x.source_sheet}`.toLowerCase().includes(q));
+      document.querySelector("#stockRows").innerHTML=filtered.map(x=>{
+        const isLow=Number(x.available_stock||0)<=Number(x.minimum_stock||0);
+        return `<tr><td><strong>${esc(x.item_name||"Unnamed item")}</strong><small class="table-sub">${esc(x.color||"")}</small></td><td><span class="soft-tag">${esc(x.category||"Uncategorised")}</span></td><td>${esc(x.size||"—")}</td><td><strong>${x.available_stock??"—"}</strong> ${esc(x.unit||"")}</td><td>${x.minimum_stock??"—"}</td><td><span class="source-name">${esc(x.source_file||"—")}</span><small class="table-sub">${esc(x.source_sheet||"")} · Row ${x.source_row||"—"}</small></td></tr>`;
+      }).join("")||`<tr><td colspan="6">${empty()}</td></tr>`;
+      document.querySelector("#stockCount").textContent=`Showing ${filtered.length.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} records`;
+    };
+    document.querySelector("#stockSearch").oninput=draw;document.querySelector("#stockCategory").onchange=draw;draw();
+    document.querySelector("#stockExport").onclick=()=>{
+      const headers=["Category","Item","Size","Colour","Available","Unit","Minimum","Source file","Source sheet","Source row"];
+      const lines=[headers,...rows.map(x=>[x.category,x.item_name,x.size,x.color,x.available_stock,x.unit,x.minimum_stock,x.source_file,x.source_sheet,x.source_row])];
+      const csv=lines.map(row=>row.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");
+      const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));link.download="seaon-imported-stock.csv";link.click();URL.revokeObjectURL(link.href);
+    };
+    document.querySelector("#reimport").onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="Importing…";try{await adminAPI.reimport();toast("Excel data imported successfully.");load("stock")}catch(err){toast(err.message,"error");b.disabled=false;b.textContent="↻ Re-import Excel"}};
   }
 
   function audit(rows){
-    page.innerHTML=`<div class="section-head"><div><h2>Audit Log</h2><p class="muted">Who changed what and when.</p></div></div><div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>User</th><th>Module</th><th>Action</th><th>Description</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${new Date(x.created_at).toLocaleString("en-IN")}</td><td>${esc(x.user)}</td><td>${esc(x.module)}</td><td>${esc(x.action)}</td><td>${esc(x.description)}</td></tr>`).join("")||`<tr><td colspan="5">${empty()}</td></tr>`}</tbody></table></div></div>`;
+    const modules=new Set(rows.map(x=>x.module).filter(Boolean)).size;
+    const users=new Set(rows.map(x=>x.user).filter(Boolean)).size;
+    page.innerHTML=`
+      <section class="admin-hero audit-hero"><div><span class="eyebrow">SECURITY & ACCOUNTABILITY</span><h2>Audit Log</h2><p>A clear timeline of activity across SEAON ERP. Track who did what, where it happened, and when.</p></div><div class="audit-live"><i></i> Activity history</div></section>
+      <div class="admin-metric-grid audit-metrics">
+        <article class="admin-metric"><span class="metric-icon">◷</span><span>Total events</span><strong>${rows.length.toLocaleString("en-IN")}</strong><small>Recorded activities</small></article>
+        <article class="admin-metric"><span class="metric-icon">♙</span><span>Users involved</span><strong>${users.toLocaleString("en-IN")}</strong><small>Unique accounts</small></article>
+        <article class="admin-metric"><span class="metric-icon">▤</span><span>Modules touched</span><strong>${modules.toLocaleString("en-IN")}</strong><small>ERP areas</small></article>
+        <article class="admin-metric"><span class="metric-icon">✓</span><span>Latest activity</span><strong class="metric-date">${rows.length?esc(new Date(rows[0].created_at).toLocaleDateString("en-IN",{day:"2-digit",month:"short"})):"—"}</strong><small>Most recent event</small></article>
+      </div>
+      <section class="card admin-data-card"><div class="admin-toolbar"><div><h3>Activity timeline</h3><p class="muted">Use filters to narrow down the event history.</p></div><div class="admin-tools"><input id="auditSearch" class="admin-search" placeholder="⌕  Search user, action or details…"><select id="auditModule" class="admin-select"><option value="">All modules</option>${[...new Set(rows.map(x=>x.module).filter(Boolean))].sort().map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join("")}</select><button class="btn" id="auditExport">Export CSV</button></div></div>
+      <div class="audit-timeline" id="auditRows"></div><div class="admin-table-foot"><span id="auditCount"></span><span>Audit entries are read-only and retained for accountability.</span></div></section>`;
+    const draw=()=>{
+      const q=(document.querySelector("#auditSearch").value||"").toLowerCase(),module=document.querySelector("#auditModule").value;
+      const filtered=rows.filter(x=>(!module||x.module===module)&&`${x.user} ${x.module} ${x.action} ${x.description}`.toLowerCase().includes(q));
+      document.querySelector("#auditRows").innerHTML=filtered.map((x,i)=>`<article class="audit-entry"><div class="audit-marker">${i+1}</div><div class="audit-entry-main"><div class="audit-entry-top"><strong>${esc(x.action||"Activity")}</strong><span class="audit-module">${esc(x.module||"System")}</span></div><p>${esc(x.description||"No additional details")}</p><div class="audit-meta"><span>♙ ${esc(x.user||"System")}</span><span>◷ ${esc(new Date(x.created_at).toLocaleString("en-IN"))}</span></div></div></article>`).join("")||`<div class="empty">No audit events match these filters.</div>`;
+      document.querySelector("#auditCount").textContent=`Showing ${filtered.length.toLocaleString("en-IN")} of ${rows.length.toLocaleString("en-IN")} events`;
+    };
+    document.querySelector("#auditSearch").oninput=draw;document.querySelector("#auditModule").onchange=draw;draw();
+    document.querySelector("#auditExport").onclick=()=>{
+      const lines=[["Date","User","Module","Action","Description"],...rows.map(x=>[x.created_at,x.user,x.module,x.action,x.description])];
+      const csv=lines.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");
+      const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="seaon-audit-log.csv";a.click();URL.revokeObjectURL(a.href);
+    };
+  }
+
+  function notificationSettings(){
+    const key="seaon_notification_preferences";
+    const defaults={soundEnabled:true,volume:0.85};
+    let prefs={...defaults};try{prefs={...defaults,...JSON.parse(localStorage.getItem(key)||"{}")}}catch{}
+    page.innerHTML=`<section class="admin-hero notification-hero"><div><span class="eyebrow">WORKFLOW ALERTS</span><h2>Notification Settings</h2><p>Choose how SEAON ERP alerts you. Your selected notification tone is used as the default sound on this browser.</p></div><span class="notification-orb">♬</span></section>
+      <section class="card notification-settings-card"><div class="notification-setting-row"><div class="notification-setting-icon">♫</div><div class="notification-setting-copy"><h3>Default notification tone</h3><p>One consistent sound for new ERP notifications. The uploaded tone replaces other notification tones in this build.</p><span class="tone-file">extreme_loud_ringer · Default tone</span></div><button class="btn primary" id="testNotificationTone">▶ Preview tone</button></div>
+      <div class="notification-setting-row"><div class="notification-setting-icon">◉</div><div class="notification-setting-copy"><h3>Sound alerts</h3><p>Play the default tone when a new notification arrives while the ERP is open.</p></div><label class="admin-switch"><input type="checkbox" id="notificationSoundEnabled" ${prefs.soundEnabled?"checked":""}><span></span></label></div>
+      <div class="notification-volume"><label for="notificationVolume">Notification volume <strong id="notificationVolumeValue">${Math.round(prefs.volume*100)}%</strong></label><input id="notificationVolume" type="range" min="0" max="100" value="${Math.round(prefs.volume*100)}"></div>
+      <div class="notification-tip">Tip: Your browser may require one click on the page before it allows notification audio to play.</div><div class="notification-actions"><button class="btn primary" id="saveNotificationSettings">Save preferences</button></div></section>`;
+    const volume=document.querySelector("#notificationVolume"),enabled=document.querySelector("#notificationSoundEnabled");
+    volume.oninput=()=>document.querySelector("#notificationVolumeValue").textContent=`${volume.value}%`;
+    const save=()=>{prefs={soundEnabled:enabled.checked,volume:Number(volume.value)/100};localStorage.setItem(key,JSON.stringify(prefs));return prefs};
+    document.querySelector("#saveNotificationSettings").onclick=()=>{save();toast("Notification preferences saved.")};
+    document.querySelector("#testNotificationTone").onclick=()=>{const p=save();const audio=new Audio("/app/assets/notification-tone.mp3");audio.volume=p.volume;audio.play().catch(()=>toast("Click the page once, then try previewing the tone again.","error"))};
   }
 
   const f=(label,name,type,placeholder,required=false)=>`<div class="field"><label>${label}</label><input name="${name}" type="${type}" placeholder="${placeholder}" ${required?"required":""}></div>`;
@@ -717,9 +648,6 @@ document.addEventListener("DOMContentLoaded", async()=>{
     updateRole:(id,d)=>API.request(`/admin/roles/${id}/`,{method:"PATCH",body:JSON.stringify(d)}),
     stock:()=>API.request("/admin/stock/"),audit:()=>API.request("/admin/audit/"),
     reimport:()=>API.request("/admin/reimport/",{method:"POST"}),
-    notificationRules:()=>API.request("/admin/notification-rules/"),
-    saveNotificationRules:rules=>API.request("/admin/notification-rules/",{method:"PATCH",body:JSON.stringify({rules})}),
-    uploadNotificationAudio:(event,file)=>API.upload("/admin/notification-audio/",file,{event}),
     branding:()=>API.branding.get(),
     saveBranding:d=>API.branding.save(d)
   };

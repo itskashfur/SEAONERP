@@ -66,9 +66,52 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const lastLogin = currentUser.last_login || currentUser.last_login_at || currentUser.lastLogin;
   if (profileLastLoginEl) profileLastLoginEl.textContent = lastLogin ? new Date(lastLogin).toLocaleString("en-IN") : "N/A";
   API.branding.get().then(applyBranding).catch(()=>{});
-  API.notifications.list().then(rows=>{const btn=document.querySelector('[data-page="notifications"]');if(!btn)return;const count=rows.filter(n=>!n.is_read).length;let badge=btn.querySelector(".notification-count");if(!badge){badge=document.createElement("span");badge.className="notification-count";btn.appendChild(badge)}badge.textContent=count?String(count):"";badge.style.display=count?"inline-flex":"none";}).catch(()=>{});
+  
+// Lightweight unread badge polling. The badge endpoint returns only two
+// aggregate values; the full notification feed is fetched only when opened.
+let knownLatestNotificationId = null;
+let notificationPollTimer = null;
+let notificationPollStarted = false;
+function playDefaultNotificationTone(){
+  let preferences={soundEnabled:true,volume:.85};
+  try{preferences={...preferences,...JSON.parse(localStorage.getItem("seaon_notification_preferences")||"{}")}}catch{}
+  if(!preferences.soundEnabled)return;
+  const sound=new Audio("/app/assets/notification-tone.mp3");
+  sound.volume=Math.max(0,Math.min(1,Number(preferences.volume??.85)));
+  sound.play().catch(()=>{/* Browser audio may wait for the user's first interaction. */});
+}
+async function refreshNotificationBadge(){
+  if(document.visibilityState === "hidden") return;
+  try{
+    const summary=await API.notifications.unreadCount();
+    const btn=document.querySelector('[data-page="notifications"]');
+    if(btn){
+      const count=Number(summary.unread_count||0);
+      let badge=btn.querySelector(".notification-count");
+      if(!badge){badge=document.createElement("span");badge.className="notification-count";btn.appendChild(badge)}
+      badge.textContent=count?String(count):"";badge.style.display=count?"inline-flex":"none";
+    }
+    const latestId=summary.latest_id==null?null:String(summary.latest_id);
+    if(notificationPollStarted && latestId && knownLatestNotificationId && latestId!==knownLatestNotificationId){
+      playDefaultNotificationTone();
+    }
+    knownLatestNotificationId=latestId;
+    notificationPollStarted=true;
+  }catch{}
+}
+function scheduleNotificationBadgePolling(){
+  if(notificationPollTimer)clearInterval(notificationPollTimer);
+  notificationPollTimer=setInterval(refreshNotificationBadge,60000);
+}
+refreshNotificationBadge();
+scheduleNotificationBadgePolling();
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState === "visible") refreshNotificationBadge();
+});
+window.addEventListener("seaon:data-changed",()=>refreshNotificationBadge());
+
   function applyBranding(b){
-    document.querySelectorAll(".brand-mark").forEach(mark=>{mark.textContent=b.logo_text||"S";mark.style.background=b.logo_color||"#2563eb";mark.style.borderRadius=b.logo_style==="circle"?"50%":b.logo_style==="square"?"4px":"12px";});
+    document.querySelectorAll(".brand-mark").forEach(mark=>{mark.style.background=b.logo_color||"#2563eb";mark.style.borderRadius=b.logo_style==="circle"?"50%":b.logo_style==="square"?"4px":"12px";if(b.logo_image){mark.innerHTML=`<img src="${String(b.logo_image).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}" alt="Company logo" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">`;mark.style.padding="2px";}else{mark.textContent=b.logo_text||"S";mark.style.padding="";}});
     document.querySelectorAll(".brand strong, .topbar-brand strong").forEach(title=>title.textContent=b.company_name||"SEAON ERP");
     document.querySelectorAll(".brand small, .topbar-brand small").forEach(tagline=>tagline.textContent=b.tagline||"Manufacturing & Stock");
   }
@@ -86,8 +129,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
   const canCreatePostOrder=()=>canAny("orders.create","orders.create.post","orders.write");
   const canCreateEmailOrder=()=>canAny("orders.create","orders.create.email","orders.write");
   const canCreateAnyOrder=()=>canCreatePostOrder()||canCreateEmailOrder();
-  const canViewLiveOrders=()=>canAny("orders.live.view","orders.view","orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
-  const canViewDeliveredOrders=()=>canAny("orders.delivered.view","orders.view","orders.manage","orders.dispatch","orders.status.update");
+  const canViewLiveOrders=()=>canAny("orders.view","orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
   const canManageLiveOrders=()=>canAny("orders.manage","orders.high_priority.manage","orders.dispatch","orders.status.update");
   const canManageAllLiveOrders=()=>canAny("orders.manage","orders.dispatch","orders.status.update");
   const receivedCanAccepted=()=>canAny("received_orders.view_accepted","received_orders.manage","orders.approve");
@@ -117,7 +159,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
       return;
     }
     if (btn.dataset.page === "order-list") {
-      if (!canViewLiveOrders() && !canViewDeliveredOrders()) btn.classList.add("hidden");
+      if (!canViewLiveOrders()) btn.classList.add("hidden");
       return;
     }
     if(btn.dataset.page === "inventory" && !inventoryCan("inventory.view")) {
@@ -257,8 +299,8 @@ document.addEventListener("DOMContentLoaded", async()=>{
     if (page === "orders" && !canCreateAnyOrder() && !can("orders.rejected.view") && !can("orders.all.view") && !receivedCanRejected()) {
       toast("You do not have permission to access order sections.", "error"); return;
     }
-    if (page === "order-list" && !canViewLiveOrders() && !canViewDeliveredOrders()) {
-      toast("You do not have permission to view Live Orders or Delivered Orders.", "error"); return;
+    if (page === "order-list" && !canViewLiveOrders()) {
+      toast("You do not have permission to view Live Orders.", "error"); return;
     }
     if (page === "production" && !receivedCanAccess()) {
       toast("You do not have permission to access Received Orders.", "error");
@@ -322,116 +364,34 @@ document.addEventListener("DOMContentLoaded", async()=>{
   }
 
   function renderDashboard(d){
-    const firstName = String(currentUser.full_name || currentUser.email || "there").trim().split(/\s+/)[0] || "there";
-    const now = new Date();
-    const greeting = now.getHours() < 12 ? "Good morning" : now.getHours() < 17 ? "Good afternoon" : "Good evening";
-    const todayLabel = now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    const health = d.stock_health || {};
-    const totalItems = Number(d.inventory_items || 0);
-    const lowStock = Number(d.low_stock ?? health.low_stock ?? 0);
-    const healthyStock = Math.max(0, totalItems - lowStock);
-    const deadStock = Number(health.dead_stock || 0);
-    const nearExpiry = Number(health.near_expiry || 0);
-    const recent = Array.isArray(d.recent_orders) ? d.recent_orders : [];
-    const stockPct = totalItems ? Math.round((healthyStock / totalItems) * 100) : 0;
-    const orderDays = {};
-    recent.forEach(order => {
-      const value = order.created_at ? new Date(order.created_at) : null;
-      if (!value || Number.isNaN(value.getTime())) return;
-      const key = value.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
-      orderDays[key] = (orderDays[key] || 0) + 1;
-    });
-    const dayEntries = Object.entries(orderDays).slice(-7);
-    const maxDayCount = Math.max(1, ...dayEntries.map(([, count]) => count));
-    const attention = [];
-    if (Number(d.orders_pending || 0)) attention.push({tone:"blue",icon:"◷",title:`${num(d.orders_pending)} orders in progress`,detail:"Review the current order workflow.",action:"Open orders",page:"orders"});
-    if (lowStock) attention.push({tone:"red",icon:"!",title:`${num(lowStock)} items at or below minimum stock`,detail:"Check stock levels before accepting more work.",action:"Review stock",page:"inventory"});
-    if (Number(d.production_active || 0)) attention.push({tone:"violet",icon:"⚙",title:`${num(d.production_active)} active production jobs`,detail:"Monitor production progress and completion.",action:"View production",page:"production"});
-    if (Number(d.returns_open || 0)) attention.push({tone:"amber",icon:"↩",title:`${num(d.returns_open)} return cases still open`,detail:"Follow up on inspection and resolution.",action:"Review returns",page:"returns"});
-    if (deadStock) attention.push({tone:"amber",icon:"⌁",title:`${num(deadStock)} dead-stock items`,detail:"Items with no recorded movement in 90 days.",action:"Open inventory",page:"inventory"});
-    if (nearExpiry) attention.push({tone:"red",icon:"◷",title:`${num(nearExpiry)} batches nearing expiry`,detail:"Review batches expiring within 30 days.",action:"Review FIFO",page:"fifo"});
-
-    const recentRows = recent.length ? recent.map(order => {
-      const orderId = order.order_group_code || order.order_number || `#${order.id}`;
-      const productName = order.product__name || order.product_name || "Product";
-      const status = String(order.status || "updated").replaceAll("-", " ");
-      const statusClass = ["completed","delivered"].includes(status.toLowerCase()) ? "success" : ["cancelled","rejected"].includes(status.toLowerCase()) ? "danger" : ["pending","new order","in production"].includes(status.toLowerCase()) ? "warning" : "neutral";
-      const created = order.created_at ? new Date(order.created_at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "Recently";
-      return `<div class="seaon-activity-row"><span class="seaon-activity-dot ${statusClass}"></span><div class="seaon-activity-copy"><strong>${esc(orderId)} · ${esc(productName)}</strong><span>${esc(order.customer_name || "Customer not specified")} · ${esc(created)}</span></div><span class="seaon-status-pill ${statusClass}">${esc(status)}</span></div>`;
-    }).join("") : `<div class="seaon-empty-state">No recent orders are available yet.</div>`;
-
-    pageEl.innerHTML = `
-      <section class="seaon-dashboard">
-        <div class="seaon-dashboard-hero">
-          <div class="seaon-hero-copy">
-            <span class="seaon-eyebrow"><i></i> OPERATIONS OVERVIEW</span>
-            <h2>${esc(greeting)}, ${esc(firstName)} <span class="seaon-wave">✦</span></h2>
-            <p>Your business at a glance. Here’s what’s happening across SEAON today.</p>
-            <div class="seaon-hero-meta"><span>◷ ${esc(todayLabel)}</span><span class="seaon-live-indicator"><i></i> Live workspace</span></div>
-          </div>
-          <div class="seaon-hero-art" aria-hidden="true">
-            <div class="seaon-orbit orbit-one"></div><div class="seaon-orbit orbit-two"></div>
-            <div class="seaon-hero-core"><span> S </span><small>SEAON</small></div>
-            <span class="seaon-float-chip chip-orders">▤ <b>${num(d.orders_total)}</b><small>Orders</small></span>
-            <span class="seaon-float-chip chip-stock">✓ <b>${stockPct}%</b><small>Stock health</small></span>
+    pageEl.innerHTML=`
+      <div class="dashboard-experience">
+      <section class="dashboard-welcome-hero"><div><span class="eyebrow">SEAON ERP · OPERATIONS CENTRE</span><h2>Your business, <em>at a glance.</em></h2><p>Monitor orders, production, inventory health and returns from one clear workspace.</p></div><span class="dashboard-hero-mark">S<span>LIVE OPERATIONS</span></span></section>
+      <div class="grid grid-4 dashboard-kpi-grid">
+        ${kpi("Orders",d.orders_total,"Total orders")}
+        ${kpi("Pending",d.orders_pending,"Need attention","warning")}
+        ${kpi("Production",d.production_active,"Active jobs")}
+        ${kpi("Low Stock",d.low_stock,"Items at/below minimum",d.low_stock?"danger":"success")}
+      </div>
+      <div class="grid grid-3" style="margin-top:16px">
+        ${kpi("Inventory Items",d.inventory_items,"Tracked products")}
+        ${kpi("Returns",d.returns_open,"Open return cases")}
+        ${kpi("FIFO Batches",d.fifo_batches,"Batches with stock")}
+      </div>
+      <div class="grid grid-2" style="margin-top:16px">
+        <div class="card"><div class="section-head"><h2>Recent Orders</h2><button class="btn small" data-go="order-list">Open Orders</button></div>${orderTable(d.recent_orders||[])}</div>
+        <div class="card"><div class="section-head"><h2>Stock Health</h2><button class="btn small" data-go="inventory">Open Inventory</button></div>
+          <div class="chart-bars">
+            ${bar("Low stock",d.stock_health?.low_stock||0,Math.max(1,d.inventory_items))}
+            ${bar("Dead stock",d.stock_health?.dead_stock||0,Math.max(1,d.inventory_items))}
+            ${bar("Near expiry",d.stock_health?.near_expiry||0,Math.max(1,d.fifo_batches))}
           </div>
         </div>
-
-        <div class="seaon-kpi-grid">
-          <button class="seaon-kpi-card kpi-blue" data-go="orders" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">▤</span><span class="seaon-kpi-trend">ORDER FLOW</span></span><span class="seaon-kpi-label">Total orders</span><strong class="seaon-count" data-count="${Number(d.orders_total||0)}">0</strong><span class="seaon-kpi-foot">All orders recorded <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-          <button class="seaon-kpi-card kpi-amber" data-go="orders" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">◷</span><span class="seaon-kpi-trend">NEEDS REVIEW</span></span><span class="seaon-kpi-label">Orders in workflow</span><strong class="seaon-count" data-count="${Number(d.orders_pending||0)}">0</strong><span class="seaon-kpi-foot">Pending and active orders <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-          <button class="seaon-kpi-card kpi-violet" data-go="production" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">⚙</span><span class="seaon-kpi-trend">ON THE FLOOR</span></span><span class="seaon-kpi-label">Active production</span><strong class="seaon-count" data-count="${Number(d.production_active||0)}">0</strong><span class="seaon-kpi-foot">Jobs currently running <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-          <button class="seaon-kpi-card kpi-green" data-go="order-list" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">✓</span><span class="seaon-kpi-trend">COMPLETED</span></span><span class="seaon-kpi-label">Completed orders</span><strong class="seaon-count" data-count="${Number(d.orders_completed||0)}">0</strong><span class="seaon-kpi-foot">Successfully completed <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-          <button class="seaon-kpi-card kpi-cyan" data-go="inventory" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">▦</span><span class="seaon-kpi-trend">CATALOGUE</span></span><span class="seaon-kpi-label">Inventory items</span><strong class="seaon-count" data-count="${totalItems}">0</strong><span class="seaon-kpi-foot">Products being tracked <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-          <button class="seaon-kpi-card kpi-red" data-go="inventory" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">!</span><span class="seaon-kpi-trend">ATTENTION</span></span><span class="seaon-kpi-label">Low stock alerts</span><strong class="seaon-count" data-count="${lowStock}">0</strong><span class="seaon-kpi-foot">At or below minimum <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-          <button class="seaon-kpi-card kpi-orange" data-go="returns" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">↩</span><span class="seaon-kpi-trend">FOLLOW UP</span></span><span class="seaon-kpi-label">Open returns</span><strong class="seaon-count" data-count="${Number(d.returns_open||0)}">0</strong><span class="seaon-kpi-foot">Cases awaiting closure <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-          <button class="seaon-kpi-card kpi-slate" data-go="fifo" type="button"><span class="seaon-kpi-top"><span class="seaon-kpi-icon">◴</span><span class="seaon-kpi-trend">STOCK CONTROL</span></span><span class="seaon-kpi-label">Active FIFO batches</span><strong class="seaon-count" data-count="${Number(d.fifo_batches||0)}">0</strong><span class="seaon-kpi-foot">Batches with remaining stock <b>↗</b></span><span class="seaon-kpi-glow"></span></button>
-        </div>
-
-        <div class="seaon-dashboard-main-grid">
-          <section class="seaon-panel seaon-attention-panel">
-            <div class="seaon-panel-heading"><div><span class="seaon-section-kicker">PRIORITY QUEUE</span><h3>Needs your attention</h3><p>Items that may need a quick follow-up.</p></div><span class="seaon-count-badge">${attention.length} ${attention.length===1?"item":"items"}</span></div>
-            <div class="seaon-attention-list">${attention.length ? attention.map(item=>`<div class="seaon-attention-item"><span class="seaon-attention-icon ${item.tone}">${item.icon}</span><div class="seaon-attention-copy"><strong>${esc(item.title)}</strong><span>${esc(item.detail)}</span></div><button type="button" class="seaon-quiet-action" data-go="${item.page}">${esc(item.action)} <b>→</b></button></div>`).join("") : `<div class="seaon-all-clear"><span>✓</span><div><strong>You're all caught up</strong><p>No priority issues were returned by the system.</p></div></div>`}</div>
-          </section>
-          <section class="seaon-panel seaon-health-panel">
-            <div class="seaon-panel-heading"><div><span class="seaon-section-kicker">INVENTORY INSIGHT</span><h3>Stock health</h3><p>Healthy items compared with low-stock items.</p></div><button class="seaon-panel-link" data-go="inventory" type="button">Inventory ↗</button></div>
-            <div class="seaon-health-content"><div class="seaon-donut" style="--healthy:${stockPct}%"><div class="seaon-donut-center"><strong>${stockPct}%</strong><span>Healthy</span></div></div><div class="seaon-health-legend"><div><i class="legend-green"></i><span>Healthy stock</span><b>${num(healthyStock)}</b></div><div><i class="legend-red"></i><span>Low stock</span><b>${num(lowStock)}</b></div><div><i class="legend-gray"></i><span>Dead stock</span><b>${num(deadStock)}</b></div><div><i class="legend-amber"></i><span>Near expiry batches</span><b>${num(nearExpiry)}</b></div></div></div>
-            <div class="seaon-health-note"><span>✦</span> Keep an eye on low stock to avoid production delays.</div>
-          </section>
-        </div>
-
-        <div class="seaon-dashboard-charts-grid">
-          <section class="seaon-panel seaon-activity-chart-panel"><div class="seaon-panel-heading"><div><span class="seaon-section-kicker">ORDER ACTIVITY</span><h3>Latest order activity</h3><p>Order creation dates from the latest records returned.</p></div><span class="seaon-chart-chip">LATEST ${recent.length}</span></div>
-            ${dayEntries.length ? `<div class="seaon-mini-chart">${dayEntries.map(([day,count])=>`<div class="seaon-mini-bar-column"><span class="seaon-mini-bar-value">${count}</span><div class="seaon-mini-bar-track"><i style="--bar-height:${Math.max(10,Math.round(count/maxDayCount*100))}%"></i></div><small>${esc(day)}</small></div>`).join("")}</div>` : `<div class="seaon-empty-state">Order activity will appear here when orders are created.</div>`}
-          </section>
-          <section class="seaon-panel seaon-workload-panel"><div class="seaon-panel-heading"><div><span class="seaon-section-kicker">WORKSPACE PULSE</span><h3>Operations snapshot</h3><p>Current totals reported by SEAON ERP.</p></div><span class="seaon-pulse-mark"><i></i> LIVE</span></div>
-            <div class="seaon-workload-list">${[{label:"Orders in workflow",value:Number(d.orders_pending||0),tone:"blue"},{label:"Active production",value:Number(d.production_active||0),tone:"violet"},{label:"Completed orders",value:Number(d.orders_completed||0),tone:"green"},{label:"Warehouse movements",value:Number(d.warehouse_queue||0),tone:"amber"}].map(item=>{const max=Math.max(1,Number(d.orders_pending||0),Number(d.production_active||0),Number(d.orders_completed||0),Number(d.warehouse_queue||0));return `<div class="seaon-workload-row"><div><span>${esc(item.label)}</span><b>${num(item.value)}</b></div><div class="seaon-workload-track"><i class="${item.tone}" style="--workload:${Math.max(item.value?5:0,Math.round(item.value/max*100))}%"></i></div></div>`}).join("")}</div>
-          </section>
-        </div>
-
-        <section class="seaon-panel seaon-recent-panel"><div class="seaon-panel-heading"><div><span class="seaon-section-kicker">LATEST UPDATES</span><h3>Recent order activity</h3><p>Most recently created orders and their current status.</p></div><button class="seaon-panel-link" data-go="order-list" type="button">View live orders ↗</button></div><div class="seaon-activity-feed">${recentRows}</div></section>
-        <div class="seaon-dashboard-footer"><span><i></i> SEAON ERP operational dashboard</span><span>Numbers reflect the latest server response · Use ↻ to refresh</span></div>
-      </section>`;
-
-    pageEl.querySelectorAll("[data-go]").forEach(button=>button.addEventListener("click",()=>{
-      const target=button.dataset.go;
-      const nav=document.querySelector(`[data-page="${target}"]`);
-      if(nav && !nav.classList.contains("hidden")) nav.click();
-      else toast("You do not have permission to open this section.","error");
-    }));
-    pageEl.querySelectorAll(".seaon-count").forEach(node=>{
-      const target=Number(node.dataset.count||0);
-      const duration=850;
-      const started=performance.now();
-      const animate=stamp=>{
-        const progress=Math.min(1,(stamp-started)/duration);
-        const eased=1-Math.pow(1-progress,3);
-        node.textContent=num(Math.round(target*eased));
-        if(progress<1) requestAnimationFrame(animate);
-      };
-      requestAnimationFrame(animate);
-    });
+      </div></div>`;
+    pageEl.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{state.page=x.dataset.go;document.querySelector(`[data-page="${state.page}"]`).click()});
   }
+  function kpi(label,value,hint,type="neutral"){return `<div class="kpi"><div class="label">${label}</div><strong class="${type==="danger"?"danger-text":""}">${num(value)}</strong><div class="hint">${hint}</div></div>`}
+  function bar(label,value,max){const pct=Math.min(100,Math.round((Number(value)/max)*100));return `<div class="bar-row"><span>${label}</span><div class="bar"><span style="width:${pct}%"></span></div><strong>${num(value)}</strong></div>`}
 
   function renderInventory(){
     const productTypes = [...new Set((state.products || []).map(p => String(p.product_type || "").trim()).filter(Boolean))].sort();
@@ -482,7 +442,7 @@ document.addEventListener("DOMContentLoaded", async()=>{
         if(inventoryCan("inventory.product.edit")) actions.push(`<button class="btn small" data-edit-product="${i.product}">Edit</button>`);
         if(inventoryCan("inventory.product.delete")) actions.push(`<button class="btn small danger" data-delete-product="${i.product}">Delete</button>`);
         const actionCell=inventoryCan("inventory.adjust")||inventoryCan("inventory.product.edit")||inventoryCan("inventory.product.delete")?`<td>${actions.length?`<div class="actions">${actions.join("")}</div>`:"—"}</td>`:"";
-        return `<tr><td>${productDisplay(i,{hideThickness:true})}</td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td>${actionCell}</tr>`;
+        return `<tr><td>${productDisplay(i)}</td><td>${num(i.quantity)}</td><td>${esc(i.unit)}</td><td>${num(i.minimum_stock)}</td><td>${badge(Number(i.quantity)<=Number(i.minimum_stock)?"Low Stock":"Healthy")}</td>${actionCell}</tr>`;
       }).join(""):`<tr><td colspan="${inventoryCan("inventory.adjust")||inventoryCan("inventory.product.edit")||inventoryCan("inventory.product.delete")?6:5}">${empty()}</td></tr>`;
       $("#inventoryRows").querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));
       $("#inventoryRows").querySelectorAll("[data-edit-product]").forEach(b=>b.onclick=()=>editProduct(b.dataset.editProduct));
@@ -572,10 +532,10 @@ document.addEventListener("DOMContentLoaded", async()=>{
 
   function showInventoryImportPreview(kind, rows, errors, fileName){
     const columns=kind==="products"
-      ? [["name","Product Name"],["product_type","Type"],["quantity","Quantity"],["unit","Unit"],["minimum_stock","Minimum Stock"],["liner_type","Liner Type"],["size","Size"],["color","Color"],["location","Location"]]
+      ? [["name","Product Name"],["product_type","Type"],["quantity","Quantity"],["unit","Unit"],["minimum_stock","Minimum Stock"],["liner_type","Liner Type"],["thickness","Thickness"],["size","Size"],["color","Color"],["location","Location"]]
       : [["name","Product Name"],["quantity","Received Qty"],["vendor","Vendor"],["batch_code","Batch Code"],["unit_cost","Unit Cost"],["received_date","Received Date"],["expiry_date","Expiry Date"],["reference","Reference"]];
     const sourceKeys=[...new Set(rows.flatMap(row=>Object.keys(row.source_data||{})))];
-    const sourceColumns=sourceKeys.filter(key=>!(kind==="products" && key.toLowerCase()==="thickness")).map(key=>[`source_data.${key}`,key.replace(/_/g," ").replace(/\b\w/g,char=>char.toUpperCase())]);
+    const sourceColumns=sourceKeys.map(key=>[`source_data.${key}`,key.replace(/_/g," ").replace(/\b\w/g,char=>char.toUpperCase())]);
     const allColumns=[...columns,...sourceColumns.filter(([key])=>!columns.some(([known])=>known===key))];
     const rowsHtml=rows.map((row,index)=>`<tr data-import-row="${index}">${allColumns.map(([key,label])=>{const value=key.startsWith("source_data.")?(row.source_data||{})[key.slice(12)]??"":row[key]??"";return `<td><input class="import-preview-input" data-row="${index}" data-field="${key}" aria-label="${label} row ${index+1}" value="${esc(value)}"></td>`;}).join("")}</tr>`).join("");
     const issueHtml="";
@@ -651,145 +611,29 @@ function updateInventorySummary() {
     }
   }
 
-function initInventoryProductDropdowns(form) {
-  if (!form) return;
-
-  const uniqueValues = values => [...new Set(values
-    .map(value => String(value || "").trim())
-    .filter(Boolean))].sort((a, b) => a.localeCompare(b));
-
-  const optionsByField = {
-    name: uniqueValues((state.products || []).map(item => item.name || item.product_name)),
-    product_type: uniqueValues([
-      "raw-material", "finished", "component",
-      ...(state.products || []).map(item => item.product_type)
-    ])
-  };
-
-  form.querySelectorAll("[data-inventory-combobox]").forEach(wrapper => {
-    const input = wrapper.querySelector("input");
-    const menu = wrapper.querySelector(".inventory-combobox-menu");
-    const toggle = wrapper.querySelector(".inventory-combobox-toggle");
-    if (!input || !menu || !toggle) return;
-
-    const values = optionsByField[input.name] || [];
-    let activeIndex = -1;
-
-    const closeMenu = () => {
-      menu.hidden = true;
-      input.setAttribute("aria-expanded", "false");
-      activeIndex = -1;
-    };
-
-    const chooseValue = value => {
-      input.value = value;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-      closeMenu();
-    };
-
-    const renderMenu = (showAll = false) => {
-      const query = input.value.trim().toLowerCase();
-      const matches = values.filter(value => showAll || !query || value.toLowerCase().includes(query));
-      menu.innerHTML = matches.length
-        ? matches.map((value, index) => `<button type="button" class="inventory-combobox-option${value === input.value ? " is-selected" : ""}" role="option" aria-selected="${value === input.value}" data-option-index="${index}">${esc(value)}</button>`).join("")
-        : '<div class="inventory-combobox-empty">No matching saved values. You can enter a new value.</div>';
-      menu.hidden = false;
-      input.setAttribute("aria-expanded", "true");
-      activeIndex = -1;
-    };
-
-    input.addEventListener("focus", () => renderMenu(false));
-    input.addEventListener("input", () => renderMenu(false));
-    toggle.addEventListener("click", () => {
-      if (menu.hidden) {
-        input.focus();
-        renderMenu(true);
-      } else {
-        closeMenu();
-      }
-    });
-
-    menu.addEventListener("mousedown", event => {
-      const option = event.target.closest("[data-option-index]");
-      if (!option) return;
-      event.preventDefault();
-      chooseValue(option.textContent.trim());
-    });
-
-    input.addEventListener("keydown", event => {
-      const options = [...menu.querySelectorAll(".inventory-combobox-option")];
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        if (menu.hidden) renderMenu(true);
-        const currentOptions = [...menu.querySelectorAll(".inventory-combobox-option")];
-        if (currentOptions.length) {
-          activeIndex = Math.min(activeIndex + 1, currentOptions.length - 1);
-          currentOptions.forEach((option, index) => option.classList.toggle("is-active", index === activeIndex));
-          currentOptions[activeIndex].scrollIntoView({ block: "nearest" });
-        }
-      } else if (event.key === "ArrowUp" && options.length) {
-        event.preventDefault();
-        activeIndex = Math.max(activeIndex - 1, 0);
-        options.forEach((option, index) => option.classList.toggle("is-active", index === activeIndex));
-        options[activeIndex].scrollIntoView({ block: "nearest" });
-      } else if (event.key === "Enter" && !menu.hidden && activeIndex >= 0) {
-        event.preventDefault();
-        const option = menu.querySelectorAll(".inventory-combobox-option")[activeIndex];
-        if (option) chooseValue(option.textContent.trim());
-      } else if (event.key === "Escape") {
-        closeMenu();
-      }
-    });
-
-    document.addEventListener("mousedown", event => {
-      if (!wrapper.contains(event.target)) closeMenu();
-    });
-  });
-
-}
-
 function productFormMarkup(product = {}) {
   return `
     <form id="productForm" class="form-grid product-modal-form">
 
-      <div class="field inventory-identity-field">
-        <label for="inventoryProductName">Item Name</label>
-        <div class="inventory-combobox" data-inventory-combobox>
-          <input
-            id="inventoryProductName"
-            type="text"
-            name="name"
-            placeholder="Select or enter item name"
-            value="${esc(product.name || "")}"
-            autocomplete="off"
-            aria-autocomplete="list"
-            aria-expanded="false"
-            required
-          >
-          <button class="inventory-combobox-toggle" type="button" aria-label="Show item names" tabindex="-1"><span aria-hidden="true">▾</span></button>
-          <div class="inventory-combobox-menu" role="listbox" hidden></div>
-        </div>
+      <div class="field">
+        <label>Item Name</label>
+        <input
+          type="text"
+          name="name"
+          placeholder="Enter item name"
+          value="${esc(product.name || "")}"
+          required
+        >
       </div>
 
       <input type="hidden" name="sku" value="${esc(product.sku || "")}">
 
-      <div class="field inventory-identity-field">
-        <label for="inventoryProductType">Type</label>
-        <div class="inventory-combobox" data-inventory-combobox>
-          <input
-            id="inventoryProductType"
-            type="text"
-            name="product_type"
-            placeholder="Select or enter product type"
-            value="${esc(product.product_type || "")}"
-            autocomplete="off"
-            aria-autocomplete="list"
-            aria-expanded="false"
-            required
-          >
-          <button class="inventory-combobox-toggle" type="button" aria-label="Show product types" tabindex="-1"><span aria-hidden="true">▾</span></button>
-          <div class="inventory-combobox-menu" role="listbox" hidden></div>
-        </div>
+      <div class="field">
+        <label>Type</label>
+        <input type="text" name="product_type" list="inventoryProductTypes" placeholder="Select or enter product type" value="${esc(product.product_type || "")}" required>
+        <datalist id="inventoryProductTypes">
+          ${[...new Set(["raw-material","finished","component",...(state.products||[]).map(item=>item.product_type)])].filter(Boolean).map(type=>`<option value="${esc(type)}"></option>`).join("")}
+        </datalist>
       </div>
 
       <div class="field">
@@ -839,6 +683,17 @@ function productFormMarkup(product = {}) {
 
       <input type="hidden" name="location" value="${esc(product.location || "")}">
 
+      <div class="field">
+        <label>Thickness (mm)</label>
+        <input
+          type="number"
+          name="thickness"
+          min="0"
+          step="any"
+          placeholder="Enter thickness"
+          value="${product.thickness ?? ""}"
+        >
+      </div>
 
       <div class="field">
         <label>Size</label>
@@ -877,7 +732,6 @@ function addProduct() {
   m.querySelector(".modal")?.classList.add("inventory-product-modal");
   m.querySelector("#importProductsFromModal")?.addEventListener("click",()=>chooseInventoryFile("products"));
   const form = m.querySelector("#productForm");
-  initInventoryProductDropdowns(form);
 
   form.onsubmit = async e => {
     e.preventDefault();
@@ -892,6 +746,7 @@ function addProduct() {
     data.sku = data.sku || `SEA-${Date.now()}`;
     data.location = data.location || "";
 
+    data.thickness = data.thickness !== "" ? Number(data.thickness) : null;
     data.size = data.size || "";
     data.color = data.color || "";
 
@@ -933,9 +788,7 @@ function editProduct(id) {
   }
 
   const m = modal("Edit Product", productFormMarkup(item));
-  m.querySelector(".modal")?.classList.add("inventory-product-modal");
   const form = m.querySelector("#productForm");
-  initInventoryProductDropdowns(form);
 
   // Product edit permission does not silently grant stock-adjustment access.
   if (form.elements.quantity && !inventoryCan("inventory.adjust")) {
@@ -951,6 +804,7 @@ function editProduct(id) {
     "quantity",
     "minimum_stock",
     "location",
+    "thickness",
     "size",
     "color",
     "liner_type"
@@ -969,6 +823,7 @@ function editProduct(id) {
     data.minimum_stock = Number(data.minimum_stock || 0);
     data.product_type = String(data.product_type || "").trim().toLowerCase().replace(/\s+/g, "-");
 
+    data.thickness = data.thickness !== "" ? Number(data.thickness) : null;
     data.size = data.size || "";
     data.color = data.color || "";
 
@@ -1113,12 +968,7 @@ function editProduct(id) {
     pageEl.innerHTML = `
       <section class="card order-create-section">
         <div class="order-section-tabs" role="tablist" aria-label="Order sections">
-          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${state.orders.filter(o =>
-            (o.received_status === "rejected" || o.status === "rejected") &&
-            !o.is_cancelled &&
-            !locallyRemovedRejectedOrderIds.has(String(o.id)) &&
-            !state.orders.some(reposted => String(reposted.repost_of || "") === String(o.id))
-          ).length}</span>`:""}</button>`).join("")}
+          ${tabs.map(tab=>`<button type="button" class="tab ${activeTab===tab.key?"active":""}" data-create-orders-tab="${tab.key}">${esc(tab.label)}${tab.key==="rejected"?` <span class="badge danger">${state.orders.filter(o=>o.received_status==="rejected"||o.status==="rejected").length}</span>`:""}</button>`).join("")}
         </div>
         <div id="createOrdersTabContent"></div>
       </section>`;
@@ -1197,154 +1047,132 @@ function editProduct(id) {
   }
 
 
-  function renderOrderList(activeTab = "live") {
-    const canLive = canViewLiveOrders();
-    const canDelivered = canViewDeliveredOrders();
+  function renderOrderList() {
     const canManageRows = canManageLiveOrders();
-    const highPriorityOnly = can("orders.high_priority.manage") &&
-      !canManageAllLiveOrders() &&
-      !canAny("orders.view", "orders.live.view");
-    const tabs = [
-      ...(canLive ? [{ key: "live", label: "Live Orders" }] : []),
-      ...(canDelivered ? [{ key: "delivered", label: "Delivered Orders" }] : [])
+    const highPriorityOnly = can("orders.high_priority.manage") && !canManageAllLiveOrders() && !can("orders.view");
+    const statuses = [
+        ["", "All Orders"],
+        ["new-order", "New Order"],
+        ["in-production", "In Production"],
+        ["packed", "Packed"],
+        ["dispatched", "Dispatched"],
+        ["delivered", "Successful"],
+        ["rejected", "Rejected"]
     ];
-
-    if (!tabs.length) {
-      pageEl.innerHTML = `<section class="card">${empty("You do not have permission to view these order sections.")}</section>`;
-      return;
-    }
-    if (!tabs.some(tab => tab.key === activeTab)) activeTab = tabs[0].key;
-
     pageEl.innerHTML = `
       <section class="card order-list-section">
-        <div class="dc-tabs order-list-tabs" role="tablist" aria-label="Live and delivered order sections">
-          ${tabs.map(tab => `<button type="button" class="dc-tab ${activeTab === tab.key ? "active" : ""}" role="tab" aria-selected="${activeTab === tab.key}" data-live-orders-tab="${tab.key}">${tab.label}</button>`).join("")}
-        </div>
-        <div class="filters order-list-filters">
-          <input id="orderSearch" placeholder="Search order or product" aria-label="Search order or product">
-          ${activeTab === "live" ? `<select id="orderStatus" aria-label="Filter live orders">
-            <option value="">All Live Orders</option>
-            <option value="new-order">New Order</option>
-            <option value="in-production">In Production</option>
-            <option value="packed">Packed</option>
-            <option value="dispatched">Dispatched</option>
-          </select>` : ""}
+        <div class="section-head"><h2>Live Order</h2></div>
+        <div class="filters">
+            <input id="orderSearch" placeholder="Search order or product">
+            <select id="orderStatus">
+                ${statuses.map(x => `<option value="${x[0]}">${x[1]}</option>`).join("")}
+            </select>
         </div>
         <div class="table-wrap">
-          <table class="data-table live-orders-table">
-            <thead><tr><th>DATE</th><th>ORDER</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th>${activeTab === "live" && canManageRows ? "<th>ACTIONS</th>" : ""}</tr></thead>
-            <tbody id="ordersRows"></tbody>
-          </table>
+            <table class="data-table live-orders-table">
+                <thead><tr><th>DATE</th><th>ORDER</th><th>PRODUCT</th><th>STATUS</th><th>PRIORITY</th>${canManageRows ? "<th>ACTIONS</th>" : ""}</tr></thead>
+                <tbody id="ordersRows"></tbody>
+            </table>
         </div>
       </section>`;
-
-    pageEl.querySelectorAll("[data-live-orders-tab]").forEach(button => {
-      button.onclick = () => renderOrderList(button.dataset.liveOrdersTab);
-    });
-
-    // Delivery is complete only when the Delivery Challan workflow marks the
-    // order as delivered. A full dispatch alone is not proof of customer delivery.
-    const isFullyDelivered = order =>
-      String(order.status || "").toLowerCase() === "delivered";
-
     const draw = () => {
-      const searchInput = $("#orderSearch");
-      const query = (searchInput?.value || "").trim().toLowerCase();
-      const status = $("#orderStatus")?.value || "";
-      const rows = state.orders.filter(order => {
-        const orderStatus = String(order.status || "").toLowerCase();
-        const isDelivered = isFullyDelivered(order);
-        const isRejected = orderStatus === "rejected" ||
-          String(order.received_status || "").toLowerCase() === "rejected";
-        const isPendingAcceptance = orderStatus === "pending-acceptance";
+        const q = $("#orderSearch").value.toLowerCase();
+        const status = $("#orderStatus").value;
 
-        if (activeTab === "delivered" && !isDelivered) return false;
-        if (activeTab === "live" && (isDelivered || isRejected || isPendingAcceptance)) return false;
-        if (activeTab === "live" && highPriorityOnly && String(order.priority || "").toLowerCase() !== "high") return false;
-        if (activeTab === "live" && status && orderStatus !== status) return false;
+        const rows = state.orders.filter(o => o.status !== "pending-acceptance" &&
+            (!highPriorityOnly || String(o.priority || "").toLowerCase() === "high") &&
+            (!status || o.status === status) &&
+            (!q || `${o.order_group_code || o.order_number} ${o.product_name}`.toLowerCase().includes(q))
+        ).sort((a,b) => ({high:0,normal:1,low:2}[String(a.priority || "normal").toLowerCase()] - {high:0,normal:1,low:2}[String(b.priority || "normal").toLowerCase()]));
 
-        return !query || `${order.order_group_code || order.order_number} ${order.product_name || ""} ${order.customer_name || ""}`.toLowerCase().includes(query);
-      }).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+        $("#ordersRows").innerHTML = rows.length
+            ? rows.map(o => {
+                const next =
+                    o.status === "new-order" ? "in-production" :
+                    o.status === "in-production" ? "packed" :
+                    o.status === "packed" ? "dispatched" : "";
+                const displayStatus =
+                    ["new-order", "in-production"].includes(o.status) ? "In Production" :
+                    o.status.replaceAll("-", " ").replace(/\b\w/g, c => c.toUpperCase());
 
-      const actionColumn = activeTab === "live" && canManageRows;
-      $("#ordersRows").innerHTML = rows.length
-        ? rows.map(order => {
-            const orderStatus = String(order.status || "").toLowerCase();
-            const displayStatus = ["new-order", "in-production"].includes(orderStatus)
-              ? "In Production"
-              : orderStatus.replaceAll("-", " ").replace(/\b\w/g, char => char.toUpperCase()) || "—";
-            const productDetails = productDisplay(order, { compact: true, hideName: true, quantityWithUnit: true });
-            const remaining = Math.max(0, Number(order.quantity || 0) - Number(order.dispatched_quantity || 0));
-            return `
-              <tr>
-                <td class="live-order-date">${date(order.created_at)}</td>
-                <td class="live-order-number"><span class="order-number-text">${esc(order.order_group_code || String(order.order_number || "").slice(-4))}</span></td>
-                <td class="live-order-product-cell">
-                  <div class="live-order-product">
-                    <strong class="live-order-product-name">${esc(order.product_name || "—")}</strong>
-                    ${productDetails}
-                    ${orderStatus === "dispatched" && remaining > 0 ? `<small class="live-order-remaining">Remaining for dispatch: ${esc(remaining)} ${esc(order.unit || "")}</small>` : ""}
-                  </div>
-                </td>
-                <td>${badge(displayStatus)}</td>
-                <td>${badge(String(order.priority || "normal").toUpperCase())}</td>
-                ${actionColumn ? `<td class="live-order-actions">
-                  ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(order.priority || "").toLowerCase() === "high")
-                    ? `<select class="live-order-action-select" data-order-action-select data-order-id="${order.id}" aria-label="Choose an action for ${esc(order.order_group_code || order.order_number || "this order")}">
-                        <option value="">Select action</option>
-                        <option value="in-production">Start Production</option>
-                        <option value="packed">Mark Packed</option>
-                        <option value="dispatch">Mark Dispatched</option>
-                      </select>`
-                    : "—"}
-                </td>` : ""}
-              </tr>`;
-          }).join("")
-        : `<tr><td colspan="${actionColumn ? 6 : 5}">${empty(activeTab === "delivered" ? "No delivered orders yet." : "No live orders with pending work.")}</td></tr>`;
+                // Direct order type display mapping
+                const rawType = String(o.order_type || "")
+                    .trim()
+                    .toLowerCase();
 
-      $("#ordersRows").querySelectorAll("[data-order-action-select]").forEach(select => {
-        select.onchange = async () => {
-          const action = select.value;
-          const orderId = select.dataset.orderId;
-          if (!action) return;
-          // Keep the action menu available after every operation. Users can pick
-          // the next relevant action directly without completing earlier steps.
-          select.value = "";
-          select.disabled = true;
+                const displayType =
+                    rawType === "manufactured" ? "Semi-Finished" :
+                    rawType === "readymade" ? "Finished" :
+                    o.order_type || "—";
 
-          if (action === "dispatch") {
-            const selectedOrder = state.orders.find(item => String(item.id) === String(orderId));
-            const selectedStatus = String(selectedOrder?.status || "").toLowerCase();
-            try {
-              // Dispatch is quantity-controlled by Delivery Challan. If the item
-              // is already ready, move it to Packed automatically and open DC.
-              if (!["packed", "dispatched"].includes(selectedStatus)) {
-                await API.orders.transition(orderId, "packed");
-                state.orders = await API.orders.list();
-              }
-              await loadPage("delivery-challan");
-            } catch (error) {
-              toast(error.message, "error");
-              select.disabled = false;
-            }
-            return;
-          }
+                const productDetails = productDisplay(o, { compact: true, hideName: true, quantityWithUnit: true });
 
-          try {
-            await API.orders.transition(orderId, action);
-            toast(action === "packed" ? "Order marked as packed." : "Production started.");
-            state.orders = await API.orders.list();
-            renderOrderList("live");
-          } catch (error) {
-            toast(error.message, "error");
-            select.disabled = false;
-          }
-        };
-      });
+                return `
+                    <tr>
+                        <td class="live-order-date">${date(o.created_at)}</td>
+                        <td class="live-order-number"><span class="order-number-text">${esc((o.order_group_code || String(o.order_number || "").slice(-4)))}</span></td>
+                        <td class="live-order-product-cell">
+                            <div class="live-order-product">
+                                <strong class="live-order-product-name">${esc(o.product_name)}</strong>
+                                ${productDetails}
+                            </div>
+                        </td>
+                        <td>${badge(displayStatus)}</td>
+                        <td>${badge(String(o.priority || "normal").toUpperCase())}</td>
+                        ${canManageRows ? `<td>
+                            ${canManageAllLiveOrders() || (can("orders.high_priority.manage") && String(o.priority || "").toLowerCase() === "high") ? (next
+                                    ? `<select class="form-control order-action-select"
+                                        data-transition="${o.id}"
+                                        aria-label="Order action">
+                                        <option value="">Select action</option>
+                                        <option value="${next}">
+                                            ${
+                                                next === "in-production"
+                                                    ? "Start In Production"
+                                                    : next === "packed"
+                                                    ? "Mark Packed"
+                                                    : next === "dispatched"
+                                                    ? "Mark Dispatched"
+                                                    : "Mark Delivered"
+                                            }
+                                        </option>
+                                    </select>`
+                                    : "—") : "—"}
+                        </td>` : ""}
+                    </tr>
+                `;
+            }).join("")
+            : `<tr><td colspan="${canManageRows ? 6 : 5}">${empty()}</td></tr>`;
+
+        $("#ordersRows")
+            .querySelectorAll("select[data-transition]")
+            .forEach(sel => {
+                sel.onchange = async () => {
+                    const status = sel.value;
+                    if (!status) return;
+
+                    sel.disabled = true;
+
+                    try {
+                        await API.orders.transition(
+                            sel.dataset.transition,
+                            status
+                        );
+
+                        toast(status === "delivered" ? "Order delivered successfully." : `Order status updated to ${status.replaceAll("-", " ")}.`);
+                        loadPage("order-list");
+                    } catch (e) {
+                        toast(e.message, "error");
+                        sel.disabled = false;
+                        sel.value = "";
+                    }
+                };
+            });
     };
 
     $("#orderSearch").oninput = draw;
-    if ($("#orderStatus")) $("#orderStatus").onchange = draw;
+    $("#orderStatus").onchange = draw;
+
     draw();
   }
 
@@ -1783,7 +1611,8 @@ function editProduct(id) {
     bindRows();
   }
 
-  function renderDeliveryChallan(){
+  async function renderDeliveryChallan(){
+    const brandSettings = await API.branding.get().catch(()=>({}));
     const challans = state.deliveryChallans || [];
     const orders = state.orders || [];
     const liveOrders = orders.filter(o => ["packed", "dispatched"].includes(o.status) && Number(o.quantity || 0) - Number(o.dispatched_quantity || 0) > 0)
@@ -1827,47 +1656,14 @@ function editProduct(id) {
     };
     const challanHtml = (data, rows, dcNumber) => {
       const h=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-      const totalAmount=rows.reduce((sum,r)=>sum+Number(r.amount||0),0);
-      const dateForPrint=value=>{const raw=String(value||"");const match=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);return match?`${match[3]}/${match[2]}/${match[1]}`:raw;};
-      // Keep the company stamp in the authorised-signature area with a subtle
-      // hand-applied rotation. Its position is anchored to the signature block
-      // so it never drifts over the challan footer or gets clipped. 
-      const stampRotation=(Math.random()*8-4).toFixed(1);
-      const productRows=rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${h(r.product_name||r.order?.product_name||"—")}</b><div class="details">${h(r.details||[r.order?.color||r.order?.colour,r.order?.liner_type||r.order?.liner,r.order?.size].filter(Boolean).join(" · "))}</div></td><td class="qty">${h(fmt(r.quantity))} ${h(r.unit||r.order?.unit||"")}</td><td class="amount">₹ ${h(Number(r.amount||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr>`).join("");
-      return `<!doctype html><html><head><meta charset="utf-8"><title>Delivery Challan ${h(dcNumber)}</title><style>
-      @page{size:A4;margin:10mm}*{box-sizing:border-box}body{font:11px Arial,sans-serif;color:#111;margin:0}.sheet{min-height:277mm;border:1px solid #222;padding:10px;display:flex;flex-direction:column}
-      .company-head{display:grid;grid-template-columns:24% 1fr 20%;align-items:center;gap:10px;min-height:88px;border-bottom:2px solid #222;padding:4px 2px 12px}
-      .logo{display:flex;align-items:center;font-size:22px;font-weight:800;color:#1248d8;letter-spacing:.2px}.tagline{font-size:9px;color:#555;font-weight:400;margin:2px 0 0 0}
-      .address{text-align:center;font-size:10px;line-height:1.45}.address strong{font-size:13px}.phone{align-self:center;text-align:right;font-size:11px;font-weight:700;transform:translateY(-4px)}
-      .title{text-align:center;font-size:18px;font-weight:800;text-decoration:underline;margin:12px 0 7px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px 18px;padding:8px 2px;border-bottom:1px solid #333}.meta div{min-height:16px;white-space:pre-wrap}.meta b{display:inline-block;min-width:78px}
-      table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #333;padding:7px 6px;text-align:left}th{background:#f0f0f0;font-weight:700}.qty{white-space:nowrap;width:22%}.amount{text-align:right;white-space:nowrap;width:24%}.details{font-size:9px;color:#444;margin-top:3px}.total td{text-align:right;font-weight:800;font-size:12px;background:#fafafa}.note{padding:9px 2px;white-space:pre-wrap}.spacer{flex:1;min-height:22mm}
-      .footer{border-top:1px solid #333;padding-top:8px;font-weight:600}.gst{margin:3px 0 10px}.terms{font-size:9px;font-weight:400;line-height:1.35}.sign{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:42mm;align-items:end}.sign>div{border-top:1px solid #333;padding-top:5px;text-align:center;font-size:10px;position:relative;min-height:17px}.sign .authorised{position:relative}.signature-stamp{position:absolute;width:34mm;height:34mm;object-fit:contain;right:50%;bottom:calc(100% + 2mm);transform:translateX(50%) rotate(var(--stamp-rotation));opacity:.86;pointer-events:none}.small{font-size:9px;font-weight:normal}@media screen{body{background:#eee;padding:15px}.sheet{background:#fff;max-width:800px;margin:auto;box-shadow:0 2px 12px #0002;position:relative}}
-      </style></head><body><div class="sheet">
-      <header class="company-head"><div><div class="logo">SEAON</div><div class="tagline">The Intelligent Choice</div></div>
-      <div class="address"><strong>SEAON ADHESIVE TAPES PVT LTD</strong><br>(Manufacturer &amp; Exporter of High Performance Adhesive Tapes)<br>Office: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501<br>GSTIN/UIN: 36AAYCS5921P1ZA<br>State Name: Telangana, Code: 36<br>E-Mail: sales@seaontapes.com, info@seaontapes.com</div>
-      <div class="phone">Contact No. 9849840990</div></header>
-      <div class="title">DELIVERY CHALLAN</div>
-      <section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(dateForPrint(data.challan_date))}</div><div><b>GST No.:</b> ${h(data.gst_number||"36AAYCS5921P1ZA")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div><div><b>Contact No.:</b> 9849840990</div></section>
-      <table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th class="qty">Quantity</th><th class="amount">Taxable Amount</th></tr></thead><tbody>${productRows}<tr class="total"><td colspan="3">Total Taxable Amount</td><td>₹ ${h(totalAmount.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr></tbody></table>
-      <div class="note"><b>Addition Product:</b> ${h(data.notes||"")}</div><div class="spacer"></div>
-      <footer class="footer"><b>${h(data.transfer_details||"Stock Transfer From Factory to Warehouse")}</b><div class="gst">Our GST No.: 36AAYCS5921P1ZA</div>
-      <div class="terms">1) Received the above mentioned goods in good quality &amp; accurate quantity as mentioned above.<br>2) Once material is sold &amp; delivered will not be taken back or exchanged.<br>3) Please return the copy duly signed &amp; stamped.</div>
-      <div class="sign"><div>Receiver's Signature<br><span class="small">(Rubber Stamp Requested)</span></div><div class="authorised"><img class="signature-stamp" style="--stamp-rotation:${stampRotation}deg" src="/app/assets/seaon-company-stamp.png" alt="SEAON company stamp">Authorised Signature<br><span class="small">(Store Manager / Stamp)</span></div></div>
-      </footer></div></body></html>`;
-    };
-    const addChallanAmounts = rows => {
-      if(rows.length && rows.every(row=>Number.isFinite(Number(row.amount)) && Number(row.amount)>0)) return rows;
-      const target=rows.length===1
-        ? 70000+Math.floor(Math.random()*10001)
-        : 75000+Math.floor(Math.random()*5001);
-      const weights=rows.map(r=>Math.max(1,Number(r.quantity||1))*(0.75+Math.random()*0.5));
-      const weightTotal=weights.reduce((a,b)=>a+b,0);
-      let allocated=0;
-      return rows.map((r,i)=>{
-        const amount=i===rows.length-1?target-allocated:Math.round(target*weights[i]/weightTotal*100)/100;
-        allocated+=amount;
-        return {...r,amount};
-      });
+      const cfg={...brandSettings,...data};
+      const companyName=cfg.company_name||"Seaon Adhesive Tapes Pvt. Limited.";
+      const factoryAddress=cfg.factory_address||"Sy No: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad Dist, T.S. India.";
+      const officeAddress=cfg.office_address||"Plot No. 6-3-142, Behind Bharath Petrol Pump, Narsapur 'X' Road, Balanagar, Hyderabad - 500 037, T.S. India.";
+      const terms=String(cfg.dc_terms||"1. Received the above mentioned goods in good quality & accurate quantity as mentioned above\n2. Once material is sold & delivered will not be taken back or exchanged\n3. Please return the copy duly signed & stamped").split(/\r?\n/).map(x=>h(x)).join("<br>");
+      const logo=cfg.logo_image?`<img src="${h(cfg.logo_image)}" alt="Company logo" style="max-width:150px;max-height:62px;object-fit:contain;margin-bottom:5px">`:`<div class="brand">${h(cfg.logo_text||"SEAON")}</div>`;
+      const productRows=rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${h(r.product_name||r.order?.product_name||"—")}</b><div class="details">${h(r.details||[r.order?.color||r.order?.colour,r.order?.size,r.order?.thickness,r.order?.liner_type||r.order?.liner].filter(Boolean).join(" · "))}</div></td><td>${h(fmt(r.quantity))} ${h(r.unit||r.order?.unit||"")}</td></tr>`).join("");
+      return `<!doctype html><html><head><meta charset="utf-8"><title>Delivery Challan ${h(dcNumber)}</title><style>@page{size:A4;margin:10mm}*{box-sizing:border-box}body{font:12px Arial;color:#111;margin:0}.sheet{min-height:277mm;border:1px solid #222;padding:12px;display:flex;flex-direction:column}.top{text-align:center;border-bottom:2px solid #222;padding-bottom:10px}.brand{display:inline-block;background:${h(cfg.logo_color||"#111111")};color:#fff;font-weight:800;font-size:25px;padding:5px 14px;margin-bottom:5px}.top h2{font-size:18px;margin:5px}.top p{margin:3px;font-size:10px}.title{font-size:20px;font-weight:800;text-decoration:underline;margin:7px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;padding:12px 4px;border-bottom:1px solid #333}.meta div{min-height:18px;white-space:pre-wrap}.meta b{display:inline-block;min-width:85px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #333;padding:9px;text-align:left}th{background:#f0f0f0}.details{font-size:10px;color:#444;margin-top:4px}.note{padding:12px 4px;white-space:pre-wrap}.spacer{flex:1;min-height:45mm}.footer{border-top:1px solid #333;padding-top:10px;font-weight:600}.gst{margin:4px 0 18px}.sign{display:flex;justify-content:space-between;margin-top:45px}.sign div{width:38%;border-top:1px solid #333;padding-top:6px;text-align:center}.small{font-size:10px;font-weight:normal}</style></head><body><div class="sheet"><header class="top">${logo}<div class="small">${h(cfg.tagline||"The Intelligent Choice")}</div><div class="title">DELIVERY CHALLAN</div><h2>${h(companyName)}</h2><p>(Manufacturer &amp; Exporter of Tapes &amp; Insulations)</p><p><b>Factory:</b> ${h(factoryAddress)}</p><p><b>Office &amp; Warehouse:</b> ${h(officeAddress)}</p></header><section class="meta"><div><b>To:</b> ${h(data.recipient||"")}</div><div><b>D.C. No.:</b> ${h(dcNumber||data.dc_number||"")}</div><div><b>Date:</b> ${h(data.challan_date||"")}</div><div><b>GST No.:</b> ${h(data.gst_number||cfg.gst_number||"")}</div><div><b>Vehicle No.:</b> ${h(data.vehicle_number||"")}</div></section><table><thead><tr><th style="width:9%">Sl. No.</th><th>Particulars</th><th style="width:24%">Quantity</th></tr></thead><tbody>${productRows}</tbody></table><div class="note"><b>Note:</b> ${h(data.notes||"")}</div><div class="spacer"></div><footer class="footer">${h(data.transfer_details||"Stock Transfer From Factory to Warehouse")}<div class="gst">Our GST No.: ${h(cfg.gst_number||"")}</div><div class="small">${terms}</div><div class="small" style="margin-top:6px">${h(cfg.copy_labels||"")}</div><div class="sign"><div>Receiver's Signature<br><span class="small">(Rubber Stamp Requested)</span></div><div>Authorised Signature<br><span class="small">(Store Manager / Stamp)</span></div></div></footer></div></body></html>`;
     };
     const openChallan=(data,rows,no,doPrint=false)=>{rows=addChallanAmounts(rows);const w=window.open("","_blank","width=1000,height=900");if(!w){toast("Allow pop-ups to show or print the challan.","warning");return;}w.document.open();w.document.write(challanHtml(data,rows,no));w.document.close();if(doPrint)w.onload=()=>w.print();};
     const printSnapshot=c=>{const d=c.document_data||{};const savedAmount=Number(d.amount);const row={product_name:d.product_name||c.product_name,quantity:c.quantity,unit:d.unit||c.unit,details:[d.product_details?.colour,d.product_details?.size,d.product_details?.thickness,d.product_details?.liner_type].filter(Boolean).join(" · ")};if(Number.isFinite(savedAmount)&&savedAmount>0)row.amount=savedAmount;openChallan(d,[row],d.dc_number||c.challan_number,true);};
@@ -1878,17 +1674,17 @@ function editProduct(id) {
     };
     if (dcCanSeeLive()) $("#dc-select-all").onchange=e=>{selectedOrders.clear();selected.clear();if(e.target.checked)liveOrders.forEach(o=>selectedOrders.add(String(o.id)));renderLive();};
     if (dcCanCreate()) {
-    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(1,Number(localStorage.getItem("seaon_delivery_challan_sequence")||1));const data={recipient:"SEAON ADHESIVE TAPES PVT LTD",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:"36AAYCS5921P1ZA",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,String(seq).padStart(3,"0"),false);};
+    $("#dc-show").onclick=()=>{const rows=[...selected.keys()].map(id=>{const o=liveOrders.find(x=>String(x.id)===id);return {order:o,product_name:o?.product_name,quantity:qtyByOrder.get(id),unit:o?.unit};}).filter(x=>x.order);if(!rows.length)return;const seq=Math.max(Number(brandSettings.dc_start_number||1),Number(brandSettings.dc_last_used_number||0)+1);const dcNo=(brandSettings.dc_prefix||"")+String(seq).padStart(3,"0");const data={recipient:brandSettings.office_address||"",challan_date:new Date().toISOString().slice(0,10),vehicle_number:"",gst_number:brandSettings.gst_number||"",notes:"",transfer_details:"Stock Transfer From Factory to Warehouse"};openChallan(data,rows,dcNo,false);};
     $("#dc-print").onclick=()=>{
       const ids=[...selected.keys()]; if(!ids.length)return;
       const chosen=ids.map(id=>({id,order:liveOrders.find(o=>String(o.id)===id),quantity:qtyByOrder.get(id)})).filter(x=>x.order);
       const first=chosen[0]?.order||{};
-      const dcSequenceKey="seaon_delivery_challan_sequence";const dcSequence=Math.max(1,Number(localStorage.getItem(dcSequenceKey)||1));const dcNo=String(dcSequence).padStart(3,"0");
+      const dcSequence=Math.max(Number(brandSettings.dc_start_number||1),Number(brandSettings.dc_last_used_number||0)+1);const dcNo=(brandSettings.dc_prefix||"")+String(dcSequence).padStart(3,"0");
       const m=modal("Delivery Challan Details",`<form id="dc-document-form" class="form-grid">
-        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc("SEAON ADHESIVE TAPES PVT LTD")}</textarea></div>
+        <div class="field"><label>To / Address</label><textarea name="recipient" rows="2">${esc(brandSettings.office_address||"")}</textarea></div>
         <div class="field"><label>D.C. No.</label><input name="dc_number" value="${esc(dcNo)}" required></div>
         <div class="field"><label>Date</label><input type="date" name="challan_date" value="${new Date().toISOString().slice(0,10)}" required></div>
-        <div class="field"><label>GST No.</label><input name="gst_number" value="36AAYCS5921P1ZA"></div>
+        <div class="field"><label>GST No.</label><input name="gst_number" value="${esc(brandSettings.gst_number||"")}"></div>
         <div class="field"><label>Vehicle No.</label><input name="vehicle_number" placeholder="Enter vehicle number"></div>
         <div class="field full"><label>Selected Products & Quantity</label><div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Details</th><th>Quantity</th></tr></thead><tbody>${chosen.map(x=>`<tr><td>${esc(x.order.product_name||"—")}</td><td>${esc([x.order.color||x.order.colour,x.order.size,x.order.thickness,x.order.liner_type||x.order.liner].filter(Boolean).join(" · ")||"—")}</td><td><input type="number" min="0.0001" max="${remaining(x.order)}" step="0.0001" name="dc_qty_${esc(x.id)}" value="${fmt(x.quantity)}" style="width:100px"> ${esc(x.order.unit||"")}</td></tr>`).join("")}</tbody></table></div></div>
         <div class="field full"><label>Addition Product</label><textarea name="notes" rows="3" placeholder="Enter additional product details"></textarea></div>
@@ -1904,13 +1700,14 @@ function editProduct(id) {
           const savedRows=[];
           for(const [index,item] of chosen.entries()){
             const draft=await API.deliveryChallans.create(Number(item.id));
-            const documentData={...fields,amount:amountRows[index].amount,company_name:"Seaon Adhesive Tapes Pvt. Limited.",factory_address:"Sy No: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad Dist, T.S., India.",office_address:"66/2/1, Kothapally Village, Pudur Mandal, Vikarabad - 501501, Telangana, India.",telephone:"9000212123",website:"www.seaontapes.com",product_name:item.order.product_name||"",unit:item.order.unit||"",product_details:{colour:item.order.color||item.order.colour||"",size:item.order.size||"",thickness:item.order.thickness||"",liner_type:item.order.liner_type||item.order.liner||""}};
+            const documentData={...fields,amount:amountRows[index].amount,company_name:brandSettings.company_name||"Seaon Adhesive Tapes Pvt. Limited.",tagline:brandSettings.tagline||"The Intelligent Choice",logo_image:brandSettings.logo_image||"",logo_text:brandSettings.logo_text||"S",logo_color:brandSettings.logo_color||"#2563eb",factory_address:brandSettings.factory_address||"",office_address:brandSettings.office_address||"",gst_number:fields.gst_number||brandSettings.gst_number||"",dc_terms:brandSettings.dc_terms||"",copy_labels:brandSettings.copy_labels||"",product_name:item.order.product_name||"",unit:item.order.unit||"",product_details:{colour:item.order.color||item.order.colour||"",size:item.order.size||"",thickness:item.order.thickness||"",liner_type:item.order.liner_type||item.order.liner||""}};
             const saved=await API.deliveryChallans.save(draft.id,item.quantity,documentData,"print");
             savedRows.push({order:item.order,quantity:item.quantity,saved,amount:amountRows[index].amount});
           }
           const escHtml=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
           const printableRows=savedRows.map(x=>({order:x.order,product_name:x.order.product_name,quantity:x.quantity,unit:x.order.unit,amount:x.amount}));
-          localStorage.setItem(dcSequenceKey,String(dcSequence+1));
+          const usedNumber=Number(String(fields.dc_number||"").replace(String(brandSettings.dc_prefix||""),"").replace(/[^0-9]/g,""));
+          if(usedNumber>0) await API.branding.save({dc_last_used_number:usedNumber});
           printWindow.document.open();printWindow.document.write(challanHtml(fields,printableRows,fields.dc_number));printWindow.document.close();m.remove();toast("Delivery challan saved and prepared for printing.");await loadPage("delivery-challan");
         }catch(err){printWindow.close();submit.disabled=false;toast(err.message||"Could not save delivery challan.","error");}
       };
@@ -2024,7 +1821,8 @@ function editProduct(id) {
 
   // Reports: interactive category reports, date filtering, charts, tables and export tools.
   async function renderReports(data){
-    pageEl.innerHTML=`<div id="reportCards">
+    pageEl.innerHTML=`<div id="reportCards" class="reports-experience">
+      <section class="reports-welcome-hero"><div><span class="eyebrow">INSIGHTS & PERFORMANCE</span><h2>Reports that make decisions clearer.</h2><p>Explore operational trends, review key indicators and export the information your team needs.</p></div><span class="reports-hero-mark">▥</span></section>
       <div class="section-head report-actions"><div><h2>Reports Overview</h2><p class="muted">Explore operational data, filter it by date, and export a detailed report.</p></div><div class="actions"><button class="btn" id="reportExportBtn">Export</button><button class="btn primary" id="viewReportBtn">View Report</button></div></div>
       <div class="grid grid-3">${kpi("Low Stock",data.stock.low_stock,"At/below minimum",data.stock.low_stock?"danger":"success")}${kpi("Dead Stock",data.stock.dead_stock,"No movement in 90 days")}${kpi("Near Expiry",data.stock.near_expiry,"Within 30 days","warning")}</div>
       <div class="grid grid-3 report-summary-charts">${simpleReport("Orders",data.orders_by_status)}${simpleReport("Production",data.production_by_status)}${simpleReport("Returns",data.returns_by_status)}</div>
@@ -2231,262 +2029,176 @@ async function renderNotifications(
 ) {
     try {
         const rows = await API.notifications.list();
+        const allRows = Array.isArray(rows) ? rows : [];
 
         function getLocalDate(value) {
-            const d = new Date(value);
-            if (Number.isNaN(d.getTime())) return "";
-
-            const year = d.getFullYear();
-            const month = String(d.getMonth() + 1).padStart(2, "0");
-            const day = String(d.getDate()).padStart(2, "0");
-
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return "";
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, "0");
+            const day = String(date.getDate()).padStart(2, "0");
             return `${year}-${month}-${day}`;
         }
 
-        const filteredRows = rows.filter(n => {
-            const notificationDate = getLocalDate(n.created_at);
+        function notificationIcon(kind, title) {
+            const value = `${kind || ""} ${title || ""}`.toLowerCase();
+            if (value.includes("reject") || value.includes("error") || value.includes("warning")) return "!";
+            if (value.includes("return")) return "↶";
+            if (value.includes("production")) return "⚙";
+            if (value.includes("stock")) return "▦";
+            if (value.includes("login") || value.includes("logout")) return "⇄";
+            if (value.includes("order")) return "▤";
+            return "•";
+        }
 
+        function notificationTone(kind) {
+            const value = String(kind || "info").toLowerCase();
+            if (value.includes("warning") || value.includes("error") || value.includes("danger")) return "warning";
+            if (value.includes("success")) return "success";
+            if (value.includes("order")) return "order";
+            return "info";
+        }
+
+        function formatNotificationTime(value) {
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return "—";
+            return `<span class="notification-time-date">${esc(date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }))}</span><span class="notification-time-clock">${esc(date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }))}</span>`;
+        }
+
+        const unreadCount = allRows.filter(item => !item.is_read).length;
+        const todayKey = getLocalDate(new Date());
+        const todayCount = allRows.filter(item => getLocalDate(item.created_at) === todayKey).length;
+        const readCount = allRows.length - unreadCount;
+
+        const filteredRows = allRows.filter(n => {
+            const notificationDate = getLocalDate(n.created_at);
             if (!notificationDate) return false;
             if (fromDate && notificationDate < fromDate) return false;
             if (toDate && notificationDate > toDate) return false;
-
-            if (
-                notificationType !== "all" &&
-                String(n.title || "").trim().toLowerCase() !==
-                notificationType.toLowerCase()
-            ) {
-                return false;
-            }
-
-            const searchText = [
-                n.title,
-                n.message,
-                n.kind,
-                n.id
-            ].join(" ").toLowerCase();
-
-            if (
-                searchTerm &&
-                !searchText.includes(searchTerm.trim().toLowerCase())
-            ) {
-                return false;
-            }
-
-            return true;
+            if (notificationType !== "all" && String(n.title || "").trim().toLowerCase() !== notificationType.toLowerCase()) return false;
+            const searchText = [n.title, n.message, n.kind, n.id].join(" ").toLowerCase();
+            return !searchTerm || searchText.includes(searchTerm.trim().toLowerCase());
         });
 
-        pageEl.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="notification-heading">
-                        <h2>Notifications</h2>
+        const uniqueTypes = [...new Set(allRows.map(item => String(item.title || "").trim()).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b));
 
-                        <select id="notificationTypeFilter"
-                                class="notification-type-select">
-                            <option value="all"
-                                ${notificationType === "all" ? "selected" : ""}>
-                                All Notifications
-                            </option>
-                            <option value="Production completed"
-                                ${notificationType === "Production completed" ? "selected" : ""}>
-                                Production completed
-                            </option>
-                            <option value="New order created"
-                                ${notificationType === "New order created" ? "selected" : ""}>
-                                New order created
-                            </option>
-                            <option value="Order status updated"
-                                ${notificationType === "Order status updated" ? "selected" : ""}>
-                                Order status updated
-                            </option>
+        pageEl.innerHTML = `
+            <div class="notifications-experience">
+            <div class="section-head notification-page-head">
+                <div>
+                    <div class="notification-title-line">
+                        <span class="notification-title-icon">♢</span>
+                        <div><h2>Notifications</h2><p class="muted">Stay on top of order updates, returns, production and system activity.</p></div>
+                    </div>
+                </div>
+                <div class="actions notification-page-actions">
+                    <button class="btn" data-read-all ${unreadCount ? "" : "disabled"}>✓ &nbsp; Mark all as read</button>
+                    <button class="btn danger" data-clear-all ${allRows.length ? "" : "disabled"}>Clear all</button>
+                </div>
+            </div>
+
+            <section class="notification-overview" aria-label="Notification summary">
+                <article class="notification-stat-card notification-stat-unread">
+                    <span class="notification-stat-icon">●</span><div><span class="notification-stat-label">Unread alerts</span><strong>${unreadCount}</strong><small>Need your attention</small></div>
+                </article>
+                <article class="notification-stat-card">
+                    <span class="notification-stat-icon">▤</span><div><span class="notification-stat-label">All notifications</span><strong>${allRows.length}</strong><small>Stored activity records</small></div>
+                </article>
+                <article class="notification-stat-card">
+                    <span class="notification-stat-icon">◷</span><div><span class="notification-stat-label">Today</span><strong>${todayCount}</strong><small>Updates received today</small></div>
+                </article>
+                <article class="notification-stat-card notification-stat-read">
+                    <span class="notification-stat-icon">✓</span><div><span class="notification-stat-label">Read</span><strong>${readCount}</strong><small>Already reviewed</small></div>
+                </article>
+            </section>
+
+            <section class="card notification-control-card">
+                <div class="notification-control-heading">
+                    <div><h3>Find a notification</h3><p class="muted">Filter activity by date, event type or a keyword.</p></div>
+                    <span class="notification-results-pill" data-notification-count>${filteredRows.length} ${filteredRows.length === 1 ? "result" : "results"}</span>
+                </div>
+                <div class="notification-filter-grid">
+                    <div class="field"><label for="notificationFrom">From date</label><input type="date" id="notificationFrom" value="${esc(fromDate)}"></div>
+                    <div class="field"><label for="notificationTo">To date</label><input type="date" id="notificationTo" value="${esc(toDate)}"></div>
+                    <div class="field notification-type-field"><label for="notificationTypeFilter">Event type</label>
+                        <select id="notificationTypeFilter"><option value="all">All event types</option>
+                            ${uniqueTypes.map(type => `<option value="${esc(type)}" ${notificationType === type ? "selected" : ""}>${esc(type)}</option>`).join("")}
                         </select>
                     </div>
-
-                    <p class="muted">
-                        Order workflow, stock checks and system activity.
-                    </p>
+                    <div class="field notification-keyword-field"><label for="notificationSearch">Search</label><div class="notification-search"><input type="search" id="notificationSearch" placeholder="Search order ID, user or details..." value="${esc(searchTerm)}"><span aria-hidden="true">⌕</span></div></div>
                 </div>
+                <div class="notification-filter-actions"><button class="btn primary" id="applyNotificationFilter">Apply filters</button><button class="btn" id="resetNotificationFilter">Reset</button></div>
+            </section>
 
-                <div class="actions">
-                    <button class="btn" data-read-all>Mark All as Read</button>
-                    <button class="btn danger" data-clear-all>Clear All</button>
-                </div>
-            </div>
-
-
-            <div class="card notification-filters">
-
-                <div class="filters">
-                    <div class="field">
-                        <label for="notificationFrom">From Date</label>
-                        <input type="date" id="notificationFrom"
-                               value="${esc(fromDate)}">
-                    </div>
-
-                    <div class="field">
-                        <label for="notificationTo">To Date</label>
-                        <input type="date" id="notificationTo"
-                               value="${esc(toDate)}">
-                    </div>
-
-                    <button class="btn primary" id="applyNotificationFilter">
-                        Apply Filter
-                    </button>
-
-                    <button class="btn" id="resetNotificationFilter">
-                        Reset
-                    </button>
-                </div>
-
-                <div class="notification-search">
-                    <input
-                        type="search"
-                        id="notificationSearch"
-                        placeholder="Search order ID, notification or details..."
-                        value="${esc(searchTerm)}"
-                    >
-                    <span class="search-icon">⌕</span>
-                </div>
-
-                <p class="muted">
-                    <span data-notification-count>Showing ${filteredRows.length} matching notifications</span>
-                </p>
-            </div>
-
-            <div class="card">
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Type</th>
-                                <th>Notification</th>
-                                <th>Details</th>
-                                <th>Time</th>
-                                <th>Status</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-
+            <section class="card notification-list-card">
+                <div class="notification-list-heading"><div><h3>Activity feed</h3><p class="muted">Latest system events appear first.</p></div><span class="notification-live-indicator"><i></i> Activity history</span></div>
+                <div class="table-wrap notification-table-wrap">
+                    <table class="data-table notification-table">
+                        <thead><tr><th>Event</th><th>Notification</th><th>Details</th><th>Time</th><th>Status</th><th></th></tr></thead>
                         <tbody>
-                            ${filteredRows.length ? filteredRows.map(n => `
-                                <tr>
-                                    <td>${badge(n.kind)}</td>
-                                    <td><strong>${esc(n.title)}</strong></td>
-                                    <td>${esc(n.message)}</td>
-                                    <td>${new Date(n.created_at).toLocaleString("en-IN")}</td>
-                                    <td>${badge(n.is_read ? "read" : "unread")}</td>
-                                    <td>
-                                        ${n.is_read ? "—" : `
-                                            <button class="btn small"
-                                                    data-read="${esc(n.id)}">
-                                                Mark Read
-                                            </button>
-                                        `}
-                                    </td>
-                                </tr>
-                            `).join("") : `
-                                <tr>
-                                    <td colspan="6">
-                                        ${empty("No matching notifications found.")}
-                                    </td>
-                                </tr>
-                            `}
+                            ${filteredRows.length ? filteredRows.map(n => {
+                                const tone = notificationTone(n.kind);
+                                return `<tr class="notification-row ${n.is_read ? "is-read" : "is-unread"}">
+                                    <td><span class="notification-kind-icon tone-${tone}">${esc(notificationIcon(n.kind, n.title))}</span><span class="notification-kind-label">${esc(n.kind || "info")}</span></td>
+                                    <td><div class="notification-event-title">${esc(n.title || "Notification")}</div>${!n.is_read ? '<span class="notification-new-label">New</span>' : ""}</td>
+                                    <td><div class="notification-detail-text">${esc(n.message || "No additional details provided.")}</div></td>
+                                    <td><div class="notification-time">${formatNotificationTime(n.created_at)}</div></td>
+                                    <td><span class="notification-status ${n.is_read ? "read" : "unread"}"><i></i>${n.is_read ? "Read" : "Unread"}</span></td>
+                                    <td>${n.is_read ? '<span class="notification-done-mark" title="Already read">✓</span>' : `<button class="btn small notification-read-button" data-read="${esc(n.id)}">Mark read</button>`}</td>
+                                </tr>`;
+                            }).join("") : `<tr><td colspan="6"><div class="notification-empty-state"><span>♢</span><strong>No notifications found</strong><p>Try changing your filters or search for another keyword.</p><button class="btn" id="resetEmptyNotificationFilter">Clear filters</button></div></td></tr>`}
                         </tbody>
                     </table>
                 </div>
-            </div>
+                <div class="notification-list-footer"><span>Showing <strong>${filteredRows.length}</strong> of <strong>${allRows.length}</strong> notifications</span><span>SEAON ERP · Activity centre</span></div>
+            </section></div>
         `;
 
-        // Apply date filter
-        $("#applyNotificationFilter").onclick = () => {
+        const applyFilters = () => {
             const from = $("#notificationFrom").value;
             const to = $("#notificationTo").value;
-
             if (from && to && from > to) {
-                toast("From Date cannot be later than To Date.", "error");
+                toast("From date cannot be later than To date.", "error");
                 return;
             }
-
-            renderNotifications(
-                from,
-                to,
-                $("#notificationTypeFilter").value,
-                $("#notificationSearch").value
-            );
+            renderNotifications(from, to, $("#notificationTypeFilter").value, $("#notificationSearch").value);
         };
 
-        // Reset all filters
-        $("#resetNotificationFilter").onclick = () => {
-            renderNotifications("", "", "all", "");
-        };
+        $("#applyNotificationFilter").onclick = applyFilters;
+        $("#resetNotificationFilter").onclick = () => renderNotifications("", "", "all", "");
+        $("#notificationTypeFilter").onchange = applyFilters;
+        $("#notificationSearch").onkeydown = event => { if (event.key === "Enter") applyFilters(); };
+        $("#resetEmptyNotificationFilter")?.addEventListener("click", () => renderNotifications("", "", "all", ""));
 
-        // Notification type filter
-        $("#notificationTypeFilter").onchange = () => {
-            renderNotifications(
-                $("#notificationFrom").value,
-                $("#notificationTo").value,
-                $("#notificationTypeFilter").value,
-                $("#notificationSearch").value
-            );
-        };
-
-        // Filter the already-rendered rows while typing. Re-rendering the
-        // whole page on every keystroke steals focus after the first character.
-        $("#notificationSearch").oninput = event => {
-            const query = event.target.value.trim().toLocaleLowerCase();
-            const tableRows = pageEl.querySelectorAll(".data-table tbody tr");
-            let visibleCount = 0;
-            tableRows.forEach(row => {
-                const matches = !query || row.textContent.toLocaleLowerCase().includes(query);
-                row.hidden = !matches;
-                if (matches) visibleCount++;
-            });
-            const countLabel = pageEl.querySelector("[data-notification-count]");
-            if (countLabel) countLabel.textContent = `Showing ${visibleCount} matching notifications`;
-        };
-
-        // Mark all as read
         pageEl.querySelector("[data-read-all]").onclick = async () => {
             try {
                 await API.notifications.action("read_all");
-                await renderNotifications(
-                    fromDate, toDate, notificationType, searchTerm
-                );
-            } catch (e) {
-                toast(e.message, "error");
-            }
+                await renderNotifications(fromDate, toDate, notificationType, searchTerm);
+                toast("All notifications marked as read.", "success");
+            } catch (error) { toast(error.message, "error"); }
         };
 
-        // Clear all notifications
         pageEl.querySelector("[data-clear-all]").onclick = async () => {
-            if (!confirm("Clear all notifications?")) return;
-
+            if (!confirm("Clear all notifications? This cannot be undone.")) return;
             try {
                 await API.notifications.action("clear_all");
                 await renderNotifications("", "", "all", "");
-            } catch (e) {
-                toast(e.message, "error");
-            }
+                toast("Notifications cleared.", "success");
+            } catch (error) { toast(error.message, "error"); }
         };
 
-        // Mark individual notification as read
         pageEl.querySelectorAll("[data-read]").forEach(button => {
             button.onclick = async () => {
                 try {
                     await API.notifications.action("read", button.dataset.read);
-
-                    await renderNotifications(
-                        fromDate, toDate, notificationType, searchTerm
-                    );
-                } catch (e) {
-                    toast(e.message, "error");
-                }
+                    await renderNotifications(fromDate, toDate, notificationType, searchTerm);
+                } catch (error) { toast(error.message, "error"); }
             };
         });
-
-    } catch (e) {
-        toast(e.message, "error");
-        console.error("Notification error:", e);
+    } catch (error) {
+        toast(error.message, "error");
+        console.error("Notification error:", error);
     }
 }
 
@@ -2590,60 +2302,6 @@ function select(label, name, values = []) {
 
   // Open the first module this user is allowed to access.
   if (state.page) loadPage(state.page);
-
-  // Near-real-time cross-user refresh. Polling is kept lightweight and only
-  // reloads the currently open module after a relevant event arrives.
-  let notificationCursor = 0;
-  let notificationPollBusy = false;
-  const playedNotificationIds = new Set();
-  function showNotificationToast(item) {
-    const host = document.querySelector("#toastArea") || document.body;
-    const toast = document.createElement("div");
-    toast.className = `toast ${item.priority === "high" ? "error" : item.priority === "low" ? "info" : "success"} notification-event-toast`;
-    const title = document.createElement("strong"); title.textContent = item.title || "Notification";
-    const message = document.createElement("span"); message.textContent = item.message || "";
-    toast.append(title, message);
-    host.appendChild(toast);
-    const seconds = Math.max(1, Math.min(60, Number(item.toast_duration_seconds || 5)));
-    window.setTimeout(() => toast.remove(), seconds * 1000);
-  }
-  function playNotificationSound(item) {
-    if (item.tone === "silent") return;
-    if (item.audio_file) { const audio = new Audio(item.audio_file); audio.volume = item.priority === "high" ? 1 : 0.8; audio.play().catch(() => {}); return; }
-    try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return;
-      const ctx = new AudioContextClass();
-      const urgent = item.tone === "urgent" || item.priority === "high";
-      const loud = item.tone === "alert" || urgent;
-      const oscillator = ctx.createOscillator(); const gain = ctx.createGain();
-      oscillator.type = urgent ? "sawtooth" : loud ? "square" : "sine";
-      oscillator.frequency.value = urgent ? 1120 : loud ? 880 : item.tone === "soft" ? 440 : 660;
-      gain.gain.value = urgent ? 0.16 : loud ? 0.09 : 0.045;
-      oscillator.connect(gain); gain.connect(ctx.destination); oscillator.start();
-      oscillator.stop(ctx.currentTime + (urgent ? 0.65 : 0.22)); oscillator.onended = () => ctx.close();
-    } catch (_) {}
-  }
-  setInterval(async () => {
-    if (notificationPollBusy || !Auth.isAuthenticated() || document.hidden) return;
-    notificationPollBusy = true;
-    try {
-      const rows = await API.notifications.list();
-      const newest = rows.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0);
-      if (notificationCursor) {
-        const fresh = rows.filter(item => Number(item.id) > notificationCursor).sort((a,b)=>Number(a.id)-Number(b.id));
-        for (const item of fresh) {
-          if (playedNotificationIds.has(item.id)) continue;
-          playedNotificationIds.add(item.id); showNotificationToast(item); playNotificationSound(item);
-        }
-        if (fresh.length && state.page) await loadPage(state.page);
-      }
-      notificationCursor = Math.max(notificationCursor, newest);
-      const nav = document.querySelector('[data-page="notifications"]');
-      if (nav) { const unread = rows.filter(item => !item.is_read).length; let badge = nav.querySelector('.notification-count'); if (!badge) { badge = document.createElement('span'); badge.className = 'notification-count'; nav.appendChild(badge); } badge.textContent = unread ? String(unread) : ''; badge.style.display = unread ? 'inline-flex' : 'none'; }
-    } catch (_) { /* temporary network failures do not interrupt the ERP */ }
-    finally { notificationPollBusy = false; }
-  }, 2000);
 });
 
 

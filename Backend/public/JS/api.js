@@ -5,6 +5,27 @@
  * parsing and error handling stay in one place.
  */
 const API = {
+  // Short-lived GET cache + in-flight request deduplication. Mutations clear
+  // the cache immediately; the short TTL also bounds cross-user staleness.
+  _getCache: new Map(),
+  _inFlightGets: new Map(),
+  _cacheGeneration: 0,
+  _cacheTtl(path) {
+    if (path.startsWith("/products/")) return 15000;
+    if (path.startsWith("/dashboard/")) return 10000;
+    if (path.startsWith("/notifications/unread-count/")) return 0;
+    return 7000;
+  },
+  invalidateCache() {
+    this._cacheGeneration += 1;
+    this._getCache.clear();
+  },
+  _broadcastMutation(path, method) {
+    this.invalidateCache();
+    const detail = { path, method, at: Date.now() };
+    window.dispatchEvent(new CustomEvent("seaon:data-changed", { detail }));
+    try { this._channel?.postMessage(detail); } catch (_) {}
+  },
   async upload(path, file, extra = {}) {
     const token = localStorage.getItem("seaon_access_token");
     const body = new FormData();
@@ -20,14 +41,36 @@ const API = {
     let data = {};
     try { data = raw ? JSON.parse(raw) : {}; } catch { data = { detail: `Request failed (${response.status})` }; }
     if (!response.ok) throw new Error(data.detail || data.message || `Upload failed (${response.status})`);
+    API._broadcastMutation(path, "POST");
     return data;
   },
   // Central request wrapper: adds JWT auth, parses JSON, refreshes expired
   // access tokens once, and turns API failures into readable Error messages.
   async request(path, options = {}) {
+    const method = String(options.method || "GET").toUpperCase();
+    const isRead = method === "GET";
+    const cacheKey = `${localStorage.getItem("seaon_user") || "user"}:${path}`;
+    const ttl = isRead && !options._skipCache ? API._cacheTtl(path) : 0;
+    if (ttl > 0) {
+      const cached = API._getCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) return cached.data;
+      if (API._inFlightGets.has(cacheKey)) return API._inFlightGets.get(cacheKey);
+    }
+    const generationAtStart = API._cacheGeneration;
+    const operation = API._performRequest(path, options, method, cacheKey, ttl, generationAtStart);
+    if (ttl > 0) {
+      API._inFlightGets.set(cacheKey, operation);
+      try { return await operation; }
+      finally { if (API._inFlightGets.get(cacheKey) === operation) API._inFlightGets.delete(cacheKey); }
+    }
+    return operation;
+  },
+
+  async _performRequest(path, options, method, cacheKey, ttl, generationAtStart) {
     let token = localStorage.getItem("seaon_access_token");
+    const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
     const headers = {
-      "Content-Type": "application/json",
+      ...(!isFormData ? { "Content-Type": "application/json" } : {}),
       ...(options.headers || {}),
     };
 
@@ -35,10 +78,10 @@ const API = {
       headers.Authorization = `Bearer ${token}`;
     }
 
-    const response = await fetch(`/api${path}`, {
-      ...options,
-      headers,
-    });
+    const fetchOptions = { ...options, method, headers };
+    delete fetchOptions._skipCache;
+    delete fetchOptions._retried;
+    const response = await fetch(`/api${path}`, fetchOptions);
 
     const raw = await response.text();
     let data = {};
@@ -71,7 +114,7 @@ const API = {
         if (refreshResponse.ok) {
           const refreshed = await refreshResponse.json();
           localStorage.setItem("seaon_access_token", refreshed.access);
-          return API.request(path, { ...options, _retried: true });
+          return API._performRequest(path, { ...options, _retried: true }, method, cacheKey, ttl, generationAtStart);
         }
       }
 
@@ -98,6 +141,13 @@ const API = {
       throw new Error(message);
     }
 
+    if (method === "GET") {
+      if (ttl > 0 && generationAtStart === API._cacheGeneration) {
+        API._getCache.set(cacheKey, { data, expiresAt: Date.now() + ttl });
+      }
+    } else {
+      API._broadcastMutation(path, method);
+    }
     return data;
   },
 
@@ -218,15 +268,23 @@ const API = {
   reports: () => API.request("/reports/"),
   notifications: {
     list: () => API.request("/notifications/"),
-    savePreferences: data => API.request("/notifications/preferences/", { method: "PATCH", body: JSON.stringify(data) }),
-    preferences: () => API.request("/notifications/preferences/"),
+    unreadCount: () => API.request("/notifications/unread-count/", { _skipCache: true }),
     action: (action, id) => API.request("/notifications/", { method: "PATCH", body: JSON.stringify({ action, id }) }),
   },
   branding: {
     get: () => API.request("/branding/"),
-    save: (data) => API.request("/branding/", { method: "PATCH", body: JSON.stringify(data) }),
+    save: (data) => API.request("/branding/", { method: "PATCH", body: data instanceof FormData ? data : JSON.stringify(data) }),
   },
 };
+
+// Mutations in another tab invalidate local cached reads without polling.
+try {
+  API._channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("seaon-erp-data") : null;
+  API._channel?.addEventListener("message", event => {
+    API.invalidateCache();
+    window.dispatchEvent(new CustomEvent("seaon:data-changed", { detail: event.data || {} }));
+  });
+} catch (_) { API._channel = null; }
 
 // Expose a single shared API client. Aliases preserve compatibility with any
 // older page scripts that used Api/api casing; new code should use API.
