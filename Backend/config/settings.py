@@ -64,7 +64,6 @@ else:
 AUTH_PASSWORD_VALIDATORS=[]
 LANGUAGE_CODE="en-us"; TIME_ZONE="Asia/Kolkata"; USE_I18N=True; USE_TZ=True
 STATIC_URL="/static/"; STATIC_ROOT=BASE_DIR/"staticfiles"
-MEDIA_URL="/media/"; MEDIA_ROOT=BASE_DIR/"media"
 DEFAULT_AUTO_FIELD="django.db.models.BigAutoField"
 CORS_ALLOW_ALL_ORIGINS = True
 CSRF_TRUSTED_ORIGINS = [
@@ -91,3 +90,7 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
 BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL", "").strip()
 BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "SEAON ERP").strip()
 EMAIL_TIMEOUT = 12
+
+# Uploaded company logo files. Configure persistent media storage in production.
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
