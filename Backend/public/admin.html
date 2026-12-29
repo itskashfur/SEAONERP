@@ -1,37 +1,265 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>SEAON Admin</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f6fc">
+  <title>SEAON ERP - Sign In</title>
   <link rel="stylesheet" href="/app/CSS/style.css">
-  <link rel="stylesheet" href="/app/CSS/experience-redesign.css?v=20261229">
+  <style>
+    /* Login-only visual layer. The ERP-wide stylesheet and all application screens remain untouched. */
+    body.login-page {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 32px 20px;
+      overflow-x: hidden;
+      color: #17243b;
+      background:
+        radial-gradient(circle at 12% 12%, rgba(64, 119, 255, .12), transparent 30%),
+        radial-gradient(circle at 88% 86%, rgba(28, 174, 164, .10), transparent 27%),
+        linear-gradient(135deg, #f7f9fe 0%, #edf3fc 52%, #f6f8fc 100%);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .login-shell {
+      width: min(100%, 1010px);
+      min-height: 590px;
+      display: grid;
+      grid-template-columns: 1.02fr .98fr;
+      overflow: hidden;
+      border: 1px solid rgba(208, 218, 234, .9);
+      border-radius: 26px;
+      background: #fff;
+      box-shadow: 0 28px 80px rgba(31, 55, 96, .13), 0 4px 14px rgba(31, 55, 96, .05);
+      animation: login-enter .65s cubic-bezier(.2,.75,.25,1) both;
+    }
+    .login-showcase {
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-width: 0;
+      padding: 42px 42px 34px;
+      overflow: hidden;
+      color: #fff;
+      background: linear-gradient(145deg, #1248c5 0%, #1f63e8 54%, #347df0 100%);
+    }
+    .login-showcase::before, .login-showcase::after {
+      position: absolute;
+      z-index: -1;
+      content: "";
+      border: 1px solid rgba(255,255,255,.13);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .login-showcase::before { width: 440px; height: 440px; right: -205px; top: -160px; box-shadow: 0 0 0 38px rgba(255,255,255,.035), 0 0 0 82px rgba(255,255,255,.025); }
+    .login-showcase::after { width: 330px; height: 330px; left: -205px; bottom: -180px; box-shadow: 0 0 0 32px rgba(255,255,255,.035); }
+    .login-brand { display: flex; align-items: center; gap: 13px; position: relative; z-index: 1; }
+    .login-brand-mark {
+      width: 48px; height: 48px; flex: 0 0 48px;
+      display: grid; place-items: center;
+      border: 1px solid rgba(255,255,255,.32);
+      border-radius: 15px;
+      color: #1554d1; background: #fff;
+      box-shadow: 0 8px 22px rgba(7, 36, 105, .2);
+      font-size: 24px; font-weight: 850; letter-spacing: -.06em;
+    }
+    .login-brand strong { display: block; font-size: 19px; line-height: 1.2; letter-spacing: -.025em; }
+    .login-brand small { display: block; margin-top: 4px; color: rgba(255,255,255,.72); font-size: 11px; letter-spacing: .055em; }
+    .showcase-copy { position: relative; z-index: 1; max-width: 390px; margin: 48px 0 42px; }
+    .showcase-eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 11px; border: 1px solid rgba(255,255,255,.2); border-radius: 99px;
+      color: rgba(255,255,255,.9); background: rgba(255,255,255,.1);
+      font-size: 11px; font-weight: 650; letter-spacing: .075em; text-transform: uppercase;
+      backdrop-filter: blur(8px);
+    }
+    .showcase-eyebrow::before { width: 7px; height: 7px; border-radius: 50%; background: #7ff0c2; box-shadow: 0 0 0 4px rgba(127,240,194,.15); content: ""; }
+    .showcase-copy h2 { margin: 22px 0 13px; max-width: 360px; font-size: clamp(32px, 4vw, 43px); line-height: 1.12; letter-spacing: -.045em; font-weight: 760; }
+    .showcase-copy p { max-width: 350px; margin: 0; color: rgba(255,255,255,.76); font-size: 14px; line-height: 1.75; }
+    .showcase-points { display: grid; gap: 13px; margin-top: 31px; }
+    .showcase-point { display: flex; align-items: center; gap: 11px; color: rgba(255,255,255,.9); font-size: 12px; font-weight: 550; }
+    .point-icon { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.2); border-radius: 9px; background: rgba(255,255,255,.1); font-size: 13px; }
+    .showcase-footer { position: relative; z-index: 1; color: rgba(255,255,255,.58); font-size: 10px; letter-spacing: .035em; }
+    .login-panel { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 48px clamp(28px, 5vw, 58px); }
+    .panel-heading { margin-bottom: 31px; }
+    .panel-heading .welcome-label { margin: 0 0 9px; color: #2563eb; font-size: 11px; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
+    .panel-heading h1 { margin: 0; color: #17243b; font-size: 31px; line-height: 1.2; letter-spacing: -.04em; }
+    .panel-heading p { margin: 10px 0 0; color: #78869b; font-size: 13px; line-height: 1.6; }
+    #loginForm { display: grid; gap: 19px; }
+    #loginForm > label { display: grid; gap: 8px; color: #344258; font-size: 12px; font-weight: 680; }
+    #loginForm input {
+      box-sizing: border-box; width: 100%; height: 49px; padding: 0 14px;
+      border: 1px solid #dce3ed; border-radius: 11px; outline: none;
+      color: #1b2940; background: #f9fbfe; font: inherit; font-size: 13px;
+      transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
+    }
+    #loginForm input::placeholder { color: #a3adbc; }
+    #loginForm input:hover { border-color: #b8c8df; }
+    #loginForm input:focus { border-color: #3974ed; background: #fff; box-shadow: 0 0 0 4px rgba(37,99,235,.11); }
+    .password-row { display: flex; align-items: center; gap: 8px; }
+    .password-row input { min-width: 0; flex: 1; }
+    .password-toggle {
+      width: 49px; height: 49px; flex: 0 0 49px; display: grid; place-items: center;
+      border: 1px solid #dce3ed; border-radius: 11px; color: #64748b; background: #fff;
+      cursor: pointer; transition: color .2s ease, border-color .2s ease, background .2s ease;
+    }
+    .password-toggle:hover { color: #225fe0; border-color: #a9c1f5; background: #f5f8ff; }
+    .password-toggle:focus-visible, .login-submit:focus-visible { outline: 3px solid rgba(37,99,235,.25); outline-offset: 3px; }
+    .login-submit {
+      position: relative; width: 100%; min-height: 50px; margin-top: 5px;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      border: 0; border-radius: 11px; color: #fff;
+      background: linear-gradient(105deg, #205de2 0%, #3479f2 100%);
+      box-shadow: 0 8px 18px rgba(37,99,235,.2);
+      font: inherit; font-size: 13px; font-weight: 750; cursor: pointer;
+      transition: transform .2s ease, box-shadow .2s ease, filter .2s ease;
+    }
+    .login-submit:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 12px 23px rgba(37,99,235,.27); filter: saturate(1.08); }
+    .login-submit:active:not(:disabled) { transform: translateY(0); }
+    .login-submit:disabled { opacity: .72; cursor: wait; }
+    .login-submit .button-arrow { font-size: 17px; line-height: 1; transition: transform .2s ease; }
+    .login-submit:hover .button-arrow { transform: translateX(3px); }
+    .login-security { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 23px; color: #98a3b3; font-size: 10px; }
+    .login-security svg { color: #16a37b; }
+    .error-box { padding: 11px 13px; border: 1px solid #f3c6c9; border-radius: 9px; color: #a72c3b; background: #fff5f5; font-size: 12px; line-height: 1.5; }
+    .hidden { display: none !important; }
+    @keyframes login-enter { from { opacity: 0; transform: translateY(15px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @media (max-width: 760px) {
+      body.login-page { padding: 18px 14px; }
+      .login-shell { width: min(100%, 480px); min-height: 0; grid-template-columns: 1fr; border-radius: 21px; }
+      .login-showcase { min-height: 190px; padding: 25px 27px 23px; }
+      .showcase-copy { margin: 27px 0 2px; }
+      .showcase-copy h2 { margin: 14px 0 7px; font-size: 27px; }
+      .showcase-copy p { font-size: 12px; }
+      .showcase-points, .showcase-footer { display: none; }
+      .login-panel { padding: 31px 27px 28px; }
+      .panel-heading { margin-bottom: 23px; }
+      .panel-heading h1 { font-size: 28px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
 </head>
-<body>
-<div class="app-shell">
-  <aside class="sidebar">
-    <div class="brand"><div class="brand-mark">S</div><div><strong>SEAON Admin</strong><small>System control panel</small></div></div>
-    <nav id="adminNav">
-      <button class="nav-item active" data-section="overview">⌂ Overview</button>
-      <button class="nav-item" data-section="users">♙ Users</button>
-      <button class="nav-item" data-section="roles">⚿ Roles & Permissions</button>
-      <button class="nav-item" data-section="branding">▣ Logo & Branding</button>
-      <button class="nav-item" data-section="stock">▦ Imported Stock</button>
-      <button class="nav-item" data-section="audit">☷ Audit Log</button>
-      <button class="nav-item" data-section="notifications">♬ Notification Settings</button>
-    </nav>
-    <div class="sidebar-bottom">
-      <a class="nav-item link" href="/app/index.html">← Back to ERP</a>
-      <button class="nav-item" id="adminLogout">↪ Logout</button>
-    </div>
-  </aside>
-  <main class="main">
-    <header class="topbar"><div><h1>Administration</h1><p>Create users, control access and inspect system activity.</p></div><span id="adminUser" class="badge blue"></span></header>
-    <div id="adminToast" class="toast-area"></div>
-    <div id="adminPage" class="page-content"></div>
+<body class="login-page">
+  <main class="login-shell" aria-label="SEAON ERP sign in">
+    <section class="login-showcase" aria-label="SEAON ERP introduction">
+      <div class="login-brand">
+        <div class="login-brand-mark brand-mark" aria-hidden="true">S</div>
+        <div><strong class="brand-name">SEAON ERP</strong><small class="brand-tagline">Manufacturing &amp; Stock</small></div>
+      </div>
+      <div class="showcase-copy">
+        <span class="showcase-eyebrow">Manufacturing, simplified</span>
+        <h2>Everything in sync.<br>Every step in control.</h2>
+        <p>One clear workspace to manage orders, production, inventory and dispatch with confidence.</p>
+        <div class="showcase-points" aria-label="Platform capabilities">
+          <div class="showcase-point"><span class="point-icon" aria-hidden="true">▦</span>Connected inventory and order tracking</div>
+          <div class="showcase-point"><span class="point-icon" aria-hidden="true">↗</span>Production-to-dispatch visibility</div>
+          <div class="showcase-point"><span class="point-icon" aria-hidden="true">✓</span>Role-based access and control</div>
+        </div>
+      </div>
+      <div class="showcase-footer">SEAON ERP &nbsp;·&nbsp; THE INTELLIGENT CHOICE</div>
+    </section>
+
+    <section class="login-panel" aria-labelledby="loginTitle">
+      <div class="panel-heading">
+        <p class="welcome-label">Welcome back</p>
+        <h1 id="loginTitle">Sign in to your workspace</h1>
+        <p>Enter your account details to continue to SEAON ERP.</p>
+      </div>
+      <form id="loginForm">
+        <label for="email">Username
+          <input id="email" name="username" type="text" placeholder="Enter your username" autocomplete="username" required>
+        </label>
+        <label for="password">Password
+          <div class="password-row">
+            <input id="password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+            <button type="button" id="showPassword" class="password-toggle" aria-label="Show password" title="Show password">
+              <svg id="passwordEye" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </label>
+        <button class="login-submit" id="loginBtn" type="submit"><span class="button-label">Sign in securely</span><span class="button-arrow" aria-hidden="true">→</span></button>
+        <div id="loginError" class="error-box hidden" role="alert" aria-live="polite"></div>
+      </form>
+      <div class="login-security">
+        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5.8a3.5 3.5 0 0 1 7 0V8"/><path d="M10 11.5v2"/></svg>
+        Secure access to your company workspace
+      </div>
+    </section>
   </main>
-</div>
-<script src="/app/JS/api.js"></script>
-<script src="/app/JS/auth.js"></script>
-<script src="/app/JS/admin.js"></script>
+
+  <script src="/app/JS/api.js"></script>
+  <script src="/app/JS/auth.js"></script>
+  <script>
+  document.addEventListener("DOMContentLoaded", async () => {
+    // Public branding is loaded before authentication; login mirrors Admin > Branding.
+    try {
+      const response = await fetch("/api/branding/");
+      if (response.ok) {
+        const brand = await response.json();
+        const mark = document.querySelector(".brand-mark");
+        const title = document.querySelector(".brand-name");
+        const tagline = document.querySelector(".brand-tagline");
+        if (mark) {
+          mark.textContent = brand.logo_text || "S";
+          mark.style.background = brand.logo_color || "#ffffff";
+          mark.style.color = brand.logo_color ? "#ffffff" : "#1554d1";
+          mark.style.borderRadius = brand.logo_style === "circle" ? "50%" : brand.logo_style === "square" ? "7px" : "15px";
+        }
+        if (title) title.textContent = brand.company_name || "SEAON ERP";
+        if (tagline) tagline.textContent = brand.tagline || "Manufacturing & Stock";
+      }
+    } catch (_) { /* Keep default branding if the public endpoint is unavailable. */ }
+
+    if (Auth.isAuthenticated()) {
+      try {
+        const currentUser = await API.auth.me({ _suppressAuthRedirect: true });
+        localStorage.setItem("seaon_user", JSON.stringify(currentUser));
+        location.replace("/app/index.html");
+        return;
+      } catch {
+        Auth.clearSession();
+      }
+    }
+
+    document.getElementById("showPassword").onclick = () => {
+      const passwordInput = document.getElementById("password");
+      const button = document.getElementById("showPassword");
+      const visible = passwordInput.type === "password";
+      passwordInput.type = visible ? "text" : "password";
+      button.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+      button.title = visible ? "Hide password" : "Show password";
+      document.getElementById("passwordEye").innerHTML = visible
+        ? '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8"/><path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.9-.5"/>'
+        : '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>';
+    };
+
+    document.getElementById("loginForm").onsubmit = async (event) => {
+      event.preventDefault();
+      const button = document.getElementById("loginBtn");
+      const label = button.querySelector(".button-label");
+      const arrow = button.querySelector(".button-arrow");
+      const error = document.getElementById("loginError");
+      button.disabled = true;
+      label.textContent = "Signing in...";
+      arrow.textContent = "";
+      error.classList.add("hidden");
+      try {
+        await Auth.login(document.getElementById("email").value.trim(), document.getElementById("password").value);
+        location.replace("/app/index.html");
+      } catch (exception) {
+        error.textContent = exception.message || "Unable to sign in. Please check your details and try again.";
+        error.classList.remove("hidden");
+        button.disabled = false;
+        label.textContent = "Sign in securely";
+        arrow.textContent = "→";
+      }
+    };
+  });
+  </script>
 </body>
 </html>
