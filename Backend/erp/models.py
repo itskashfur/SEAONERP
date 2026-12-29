@@ -230,17 +230,10 @@ class ReturnRecord(models.Model):
 
 
 class Notification(models.Model):
-    """Persistent, role-routed in-app notification."""
+    """Persistent in-app notification for order and stock events."""
     title = models.CharField(max_length=180)
     message = models.TextField()
     kind = models.CharField(max_length=30, default="info")
-    section = models.CharField(max_length=60, default="notifications", db_index=True)
-    event = models.CharField(max_length=60, blank=True, db_index=True)
-    recipient_roles = models.JSONField(default=list, blank=True)
-    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
-    tone = models.CharField(max_length=30, default="default")
-    audio_file = models.CharField(max_length=500, blank=True)
-    priority = models.CharField(max_length=10, default="normal", db_index=True)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -248,45 +241,22 @@ class Notification(models.Model):
         ordering = ["-created_at"]
 
 
-class NotificationRule(models.Model):
-    """Admin-controlled routing, lifetime and sound for a business event."""
-    event = models.CharField(max_length=60, unique=True)
-    label = models.CharField(max_length=120)
-    section = models.CharField(max_length=60)
-    recipient_roles = models.JSONField(default=list, blank=True)
-    duration_minutes = models.PositiveIntegerField(default=1440)  # legacy compatibility
-    duration_seconds = models.PositiveIntegerField(default=86400)
-    tone = models.CharField(max_length=30, default="default")
-    preset_sound = models.CharField(max_length=80, blank=True)
-    high_priority_tone = models.CharField(max_length=30, default="urgent")
-    normal_priority_tone = models.CharField(max_length=30, default="default")
-    low_priority_enabled = models.BooleanField(default=True)
-    low_priority_tone = models.CharField(max_length=30, default="soft")
-    audio_file = models.CharField(max_length=500, blank=True)
-    enabled = models.BooleanField(default=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-
-class NotificationPreference(models.Model):
-    """Per-user controls for priority-based notification delivery."""
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="notification_preference")
-    high_priority_enabled = models.BooleanField(default=True)
-    normal_priority_enabled = models.BooleanField(default=True)
-    low_priority_enabled = models.BooleanField(default=True)
-    high_priority_tone = models.CharField(max_length=30, default="urgent")
-    normal_priority_tone = models.CharField(max_length=30, default="default")
-    low_priority_tone = models.CharField(max_length=30, default="soft")
-    toast_duration_seconds = models.PositiveSmallIntegerField(default=5)
-    updated_at = models.DateTimeField(auto_now=True)
-
-
 class BrandSettings(models.Model):
     """Single configurable identity for the ERP's fixed logo component."""
-    company_name = models.CharField(max_length=100, default="SEAON")
-    tagline = models.CharField(max_length=160, default="Manufacturing & Stock")
+    company_name = models.CharField(max_length=100, default="Seaon Adhesive Tapes Pvt. Limited.")
+    tagline = models.CharField(max_length=160, default="The Intelligent Choice")
     logo_text = models.CharField(max_length=5, default="S")
     logo_color = models.CharField(max_length=7, default="#2563eb")
     logo_style = models.CharField(max_length=20, default="rounded", choices=[("rounded", "Rounded square"), ("circle", "Circle"), ("square", "Square")])
+    logo_image = models.FileField(upload_to="branding/", blank=True, null=True)
+    gst_number = models.CharField(max_length=32, blank=True, default="36XXXXX0000X1ZX")
+    factory_address = models.TextField(default="Sy No: 66/2/1, Kothapally Village, Pudur Mandal, Vikarabad Dist, T.S. INDIA")
+    office_address = models.TextField(default="Plot No. 6-3-142, Behind Bharath Petrol Pump, Narsapur X Road, Balanagar, Hyderabad - 500 037")
+    dc_terms = models.TextField(default="1. Received the above mentioned goods in good quality & accurate quantity as mentioned above\n2. Once material is sold & delivered will not be taken back or exchanged\n3. Please return the copy duly signed & stamped")
+    copy_labels = models.CharField(max_length=255, default="Original for Recipient, Duplicate for Transporter, Triplicate for Accounts")
+    dc_prefix = models.CharField(max_length=24, blank=True, default="")
+    dc_start_number = models.PositiveIntegerField(default=189)
+    dc_last_used_number = models.PositiveIntegerField(default=204)
     updated_at = models.DateTimeField(auto_now=True)
 
     def save(self, *args, **kwargs):

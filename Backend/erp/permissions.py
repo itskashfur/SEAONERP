@@ -37,16 +37,14 @@ PERMISSION_ALIASES = {
     "orders.rejected.view": ("received_orders.view_rejected", "received_orders.manage", "orders.approve"),
     "orders.customer_details": ("orders.all.field.customer", "orders.rejected.view", "orders.rejected.repost", "received_orders.view_rejected", "received_orders.manage"),
     "orders.list": (
-        "orders.live.view", "orders.delivered.view", "orders.view", "orders.manage", "orders.high_priority.manage",
+        "orders.view", "orders.manage", "orders.high_priority.manage",
         "received_orders.view_received", "received_orders.view_accepted",
         "received_orders.view_rejected", "received_orders.manage", "orders.approve",
         "orders.dispatch", "orders.status.update", "orders.new.view", "orders.rejected.view", "orders.all.view",
         "orders.create", "orders.create.post", "orders.create.email",
     ),
-    "orders.read": ("orders.live.view", "orders.delivered.view", "orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"),
+    "orders.read": ("orders.view", "orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"),
     "orders.transition": ("orders.manage", "orders.high_priority.manage", "orders.dispatch", "orders.status.update"),
-    "orders.live.view": ("orders.view", "orders.manage"),
-    "orders.delivered.view": ("orders.view", "orders.manage", "orders.dispatch", "orders.status.update"),
     "orders.view": ("orders.manage",),
     "received_orders.access": (
         "received_orders.view_received", "received_orders.view_accepted",

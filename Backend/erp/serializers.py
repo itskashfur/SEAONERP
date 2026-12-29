@@ -169,12 +169,12 @@ class ReturnSerializer(NonNegativeFieldsMixin, serializers.ModelSerializer):
 class NotificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notification
-        fields = ["id", "title", "message", "kind", "is_read", "created_at", "section", "event", "tone", "audio_file", "priority", "expires_at"]
+        fields = ["id", "title", "message", "kind", "is_read", "created_at"]
 
 class BrandSettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = BrandSettings
-        fields = ["company_name", "tagline", "logo_text", "logo_color", "logo_style"]
+        fields = ["company_name", "tagline", "logo_text", "logo_color", "logo_style", "logo_image", "gst_number", "factory_address", "office_address", "dc_terms", "copy_labels", "dc_prefix", "dc_start_number", "dc_last_used_number"]
 
 
 class DeliveryChallanSerializer(serializers.ModelSerializer):

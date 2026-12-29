@@ -17,8 +17,7 @@ DEFAULT_ROLES = {
 PERMISSIONS = [
     ("products.read","View Products","Products"),("products.write","Manage Products","Products"),
     ("bom.read","View BOM","BOM"),("bom.write","Manage BOM","BOM"),
-    ("orders.live.view","View Live Orders","Live Orders"),("orders.delivered.view","View Delivered Orders","Delivered Orders"),
-    ("orders.view","Legacy View Orders (Live + Delivered)","Live Orders"),("orders.create","Create Orders","New Orders"),
+    ("orders.view","View Orders","Live Orders"),("orders.create","Create Orders","New Orders"),
     ("orders.create.post","Create Post Order","New Orders"),("orders.create.email","Create Email Order","New Orders"),
     ("orders.new.view","View New Orders","New Orders"),
     ("orders.rejected.view","View Rejected Orders","Rejected Orders"),
